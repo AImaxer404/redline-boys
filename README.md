@@ -10,7 +10,9 @@ A first-person superbike game that runs in the browser. One helmet cam, seven bi
 2. Create a room and send your friends the link or the 4-character code.
 3. Up to 6 riders share the same road. The host picks race or free ride and starts.
 
-No account and no install. Players connect directly to each other, so very strict networks (some offices, schools and mobile carriers) can block a room.
+No account and no install. Players connect directly to each other. When a network blocks that (some mobile carriers, offices and schools), the game goes through two public MQTT brokers (EMQX and HiveMQ) instead: nicknames and positions are encrypted with a key made from the room code. That keeps the curious out, but a 4-character code is not a strong secret.
+
+Whoever creates the room is the host. If the host reloads or loses the connection, opening the room link again in the same browser gives the room back.
 
 ## Controls
 

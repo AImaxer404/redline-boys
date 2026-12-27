@@ -3,18 +3,19 @@
 // Everybody sends one kind of packet, always absolute state, so a lost or repeated one does no harm:
 //   { u: sender uid, q: sequence, t: sender's shared clock, l: sender's own clock, f: [riding state], m: {who I am + the game}, e: clock echoes, y: "answer me", x: "bye" }
 // m is repeated for half a second after a change and about once a second after that, so control data cannot get lost.
-// The transports below only move packets: PeerJS (public web page), claude.ai room presence (artifact), BroadcastChannel (?net=local, tests).
+// The transports below only move packets: PeerJS + encrypted relay (public web page), claude.ai room presence (artifact), BroadcastChannel (?net=local, tests).
 //
-// Join order: a newcomer takes the highest number seen + 1. Host = lowest number among the people present, so all agree without voting.
+// Join order: a newcomer takes the highest number seen + 1. Host = whoever created the room (this browser remembers it, so a reload or a lost
+// connection does not cost them the room); while they are away, the lowest number among the people present. So all agree without voting.
+// When the host goes silent without a goodbye nobody takes over at once: net.reconnecting is true while we look for them on every way (see beat()).
 // Clock: NTP style. The host echoes the local send time of each player; the sample with the shortest round trip in 40 s wins.
 
 const MAX = 6, ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE = /^[A-HJKMNP-Z2-9]{4}$/, UID = /^[a-z0-9]{10}$/;
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
-// Public STUN only. There is no relay (TURN): the one PeerJS lists by default is gone from DNS. Two players whose networks block direct links
-// still meet when the host can reach both (the host passes packets on); somebody who cannot reach the host gets 'network'. Add a TURN entry here if you have one.
+// Public STUN only, no TURN: pairs that cannot link directly go through the host or js/relay.js. Add a TURN entry here if you ever have one.
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const VERSION = 'v1', PHASES = ['lobby', 'countdown', 'ride', 'crash', 'finish', 'paused'], MODES = ['race', 'free'], THEMES = ['day', 'dusk', 'night'];
-const SILENT = 5, SILENT_HIDDEN = 60, RATE = 1 / 15;
+const SILENT = 5, SILENT_HIDDEN = 60, HOST_LOST = 3.6, TAKE_OVER = 20, GIVE_UP = 26, OFFLINE = 60, RATE = 1 / 15;
 
 const local = () => performance.now() / 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -31,8 +32,8 @@ function cleanName(v) { // 1 to 12 visible characters; no control, invisible or 
 }
 
 /* ====================================================== transports ======================================================
- make(cb) -> { probe, seek, settle (ms), open(code, uid, creating), send(packet, text, control), close(), tick?(now, isHost), relay?(text, from, direct), links?(), expected?(), reset?() }
- cb: text(string, linkUid), packet(object, linkUid), gone(uid), linked(uid), closed(reason), full(), wanted() -> uids others can see      */
+ make(cb) -> { probe, seek, settle (ms), open(code, uid, creating, own), send(packet, text, control), close(), tick?(now, isHost, records, seen, hostId, trouble), and for the peer one: verdict, expected, links, listening, pass, hostState, seekHost, wake }
+ cb: text(string, linkUid; '*' = relay), packet(object, linkUid), gone(uid), linked(uid), closed(reason), full(uid)      */
 
 function localTransport(cb, opt) {
   let bc = null; const late = () => opt.lag * (1 + Math.random() * .15), lost = () => Math.random() * 100 < opt.loss;
@@ -92,85 +93,173 @@ function loadPeer() {
     s.onerror = () => { s.remove(); peerLib = null; no(fail('network', 'PeerJS could not be loaded')); }; document.head.append(s);
   });
 }
-// Every player has a peer of their own (PRE + uid) and links to all others. The host also keeps a "door": a second peer that
-// owns the code. Whoever knocks gets the list of players and links to each of them. A new host opens the door again.
-function peerTransport(cb) {
-  const PRE = 'redline-boys-p-'; let Peer, me = null, door = null, doorOpen = false, code = '', uid = '', closed = false, host = false, nextDoor = 0, tries = 0, nextFix = 0, doorT = 0;
-  const links = new Map(), dialing = new Map(), knocked = new Map(), wanted = new Set();
-  const doorId = () => 'redline-boys-' + code.toLowerCase() + '-' + VERSION, opts = { debug: 0, config: { iceServers: ICE } };
+// Two ways into the same room, used side by side:
+//  direct  every player has a peer of their own (PRE + uid) and a WebRTC link to each of the others. The host also keeps a "door": a second peer
+//          that owns the code. Whoever knocks gets the list of players and links to each of them. A new host opens the door again.
+//  relay   js/relay.js, for pairs that cannot link (strict networks) and for when the PeerJS broker is down. The host always listens there; a guest
+//          goes there when joining takes longer than a moment, or when somebody can be reached neither directly nor through the host.
+// Switches for tests: ?direct=0 WebRTC never gets through, ?broker=0 the PeerJS broker is down, ?relay=0 no relay.
+function peerTransport(cb, opt) {
+  const PRE = 'redline-boys-p-', FRESH = 3.4; let Peer = null, me = null, door = null, code = '', uid = '', closed = false, host = false, cut = false, aw = 0, lastT = local(), hbAt = 0;
+  let nextDoor = 0, tries = 0, nextFix = 0, doorT = 0, nextMe = Infinity, meBusy = false, quick = 1; // aw: seconds this page has been awake
+  let D = '', knocking = false, lastKnock = { at: -99, res: '' }, wantRelay = false, relay = null, relayBusy = false, relayErr = false, relayAt = 0, idle = 0, heardR = -99, sentC = -99, sentF = -99, opened = 0;
+  const links = new Map(), calls = new Map(), lost = new Map(), knocked = new Map(), wanted = new Set(); let recs = new Map(), hostId = '', needs = [];
+  const doorId = () => 'redline-boys-' + code.toLowerCase() + '-' + VERSION;
+  const opts = () => ({ debug: 0, config: opt.direct === '0' ? { iceServers: [], iceTransportPolicy: 'relay' } : { iceServers: ICE } });
   const from = id => (typeof id === 'string' && id.startsWith(PRE) && UID.test(id.slice(PRE.length)) ? id.slice(PRE.length) : '');
+  const online = () => !cut && navigator.onLine !== false, meUp = () => !!me && !me.destroyed && !me.disconnected;
+  const fresh = id => { const L = links.get(id); return !!L && aw - L.heard < FRESH; };
+
+  /* ---- direct ---- */
   const start = id => new Promise((ok, no) => { // a peer registered with the broker
-    const p = new Peer(id, opts); let done = false;
-    p.on('open', () => { if (!done) { done = true; ok(p); } });
-    p.on('error', e => { if (done) return; done = true; try { p.destroy(); } catch { /* gone */ } no(fail(e.type === 'unavailable-id' ? 'taken' : e.type === 'browser-incompatible' ? 'unavailable' : 'network', String(e.type))); });
+    if (opt.broker === '0' || !online()) { setTimeout(() => no(fail('network', 'broker')), 200); return; }
+    const p = new Peer(id, opts()); let done = false; const end = e => { if (done) return; done = true; clearTimeout(late); try { p.destroy(); } catch { /* gone */ } no(e); }, late = setTimeout(() => end(fail('network', 'broker is silent')), 8000);
+    p.on('open', () => { if (!done) { done = true; clearTimeout(late); ok(p); } });
+    p.on('error', e => end(fail(e.type === 'unavailable-id' ? 'taken' : e.type === 'browser-incompatible' ? 'unavailable' : 'network', String(e.type))));
   });
+  async function register() { // my own peer; tried again later when the broker cannot be reached
+    if (me || meBusy) return; meBusy = true; nextMe = Infinity;
+    try {
+      Peer ||= await loadPeer(); if (closed) throw fail('cancelled'); const p = await start(PRE + uid); if (closed || cut) { p.destroy(); throw fail('cancelled'); } me = p;
+      p.on('connection', k => { const who = from(k.peer); if (who && k.serialization === 'raw') hook(k, who); else k.close(); });
+      p.on('disconnected', () => { nextFix = Math.max(nextFix, aw + .5); });
+    } finally { meBusy = false; if (!me) nextMe = aw + 10; }
+  }
   function hook(conn, id) {
-    const L = { conn, fast: null };
+    const L = { conn, fast: null, ok: false, heard: aw, at: aw, hi: 0 };
     conn.on('open', () => {
-      if (closed || (!links.has(id) && links.size >= 12)) { conn.close(); return; }
-      try { L.fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 101, ordered: false, maxRetransmits: 0 }); L.fast.onmessage = e => { if (!closed && typeof e.data === 'string') cb.text(e.data, id); }; } catch { L.fast = null; }
-      links.set(id, L); dialing.delete(id); cb.linked(id);
+      if (closed || cut || (!links.has(id) && links.size >= 12)) { conn.close(); return; }
+      try { L.fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 101, ordered: false, maxRetransmits: 0 }); L.fast.onmessage = e => { if (closed || typeof e.data !== 'string') return; L.ok = true; got(L, id, e.data); }; } catch { L.fast = null; }
+      const old = links.get(id); L.heard = L.at = aw; links.set(id, L); lost.delete(id); if (old) setTimeout(() => { try { old.conn.close(); } catch { /* gone */ } }, 3000); cb.linked(id);
     });
-    conn.on('data', d => { if (!closed && typeof d === 'string') cb.text(d, id); });
-    const end = () => { if (links.get(id) === L) { links.delete(id); if (!closed) cb.gone(id); } };
+    conn.on('data', d => { if (!closed && typeof d === 'string') got(L, id, d); });
+    const end = () => { if (links.get(id) === L) { links.delete(id); lost.set(id, aw); if (!closed) cb.gone(id); } };
     conn.on('close', end); conn.on('error', end);
   }
+  function got(L, id, d) { if (cut) return; L.heard = aw; if (d !== 'F') cb.text(d, id); } // 'F': the fast channel says hello, until then everything goes over the reliable one
   function dial(id) {
-    if (closed || !me || me.destroyed || me.disconnected || id === uid || links.has(id) || local() - (dialing.get(id) ?? -99) < 7) return; dialing.set(id, local());
-    const c = me.connect(PRE + id, { reliable: true, serialization: 'raw' }); if (c) hook(c, id);
+    const c = calls.get(id) || { at: -99, n: 0 }; if (closed || cut || !meUp() || id === uid || fresh(id) || aw - c.at < [0, 1.5, 4, 8, 15, 30][Math.min(5, c.n)]) return; c.at = aw; c.n++; calls.set(id, c);
+    const k = me.connect(PRE + id, { reliable: true, serialization: 'raw' }); if (k) { hook(k, id); setTimeout(() => { if (!k.open) try { k.close(); } catch { /* gone */ } }, 15000); }
   }
-  function knock() { // ask the door who is here
-    return new Promise((ok, no) => {
-      const c = me.connect(doorId(), { reliable: true, serialization: 'raw' }); if (!c) { no(fail('network')); return; }
-      const onErr = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(doorId())) { stop(); no(fail('not_found')); } };
-      const stop = () => { me?.off('error', onErr); clearTimeout(late); setTimeout(() => { try { c.close(); } catch { /* gone */ } }, 200); }, late = setTimeout(() => { stop(); no(fail('network')); }, 11000);
-      me.on('error', onErr);
-      c.on('data', d => { let r = null; try { r = JSON.parse(d); } catch { /* not ours */ } if (!Array.isArray(r?.r)) return; stop(); if (r.full) no(fail('full')); else ok(r.r.filter(x => typeof x === 'string' && UID.test(x) && x !== uid).slice(0, 10)); });
+  // ask the door who is here. free: nobody answers for the code. held: somebody does (their answer came through the broker), but no link comes about
+  function knock() {
+    if (!meUp()) return Promise.resolve({ res: 'net' }); if (knocking) return knocking; const p = me;
+    return knocking = new Promise(ok => {
+      let over = false; const c = p.connect(doorId(), { reliable: true, serialization: 'raw' }), end = r => { if (over) return; over = true; p.off('error', onErr); clearInterval(late); setTimeout(() => { try { c?.close(); } catch { /* gone */ } }, 200); knocking = false; lastKnock = { at: aw, res: r.res }; ok(r); };
+      const onErr = e => { if (e.type === 'peer-unavailable') { if (String(e.message).includes(doorId())) end({ res: 'free' }); } else if (e.type !== 'webrtc') end({ res: 'net' }); }, t0 = local(), late = setInterval(() => { const t = local() - t0, a = !!c?.peerConnection?.remoteDescription; if (t > (a ? 6 : 3.5)) end({ res: a ? 'held' : 'free' }); }, 200); // the broker's own "unavailable" can take longer than that
+      p.on('error', onErr); if (!c) { end({ res: 'net' }); return; }
+      c.on('data', d => { let r = null; try { r = JSON.parse(d); } catch { /* not ours */ } if (!Array.isArray(r?.r)) return; end({ res: r.full ? 'full' : 'list', by: typeof r.h === 'string' ? r.h : '', ids: r.r.filter(x => typeof x === 'string' && UID.test(x) && x !== uid).slice(0, 10) }); });
     });
   }
   function useDoor(p) {
-    door = p; doorOpen = true; tries = 0;
+    door = p; tries = 0;
     p.on('connection', c => {
       const id = from(c.peer); if (!id) { c.close(); return; }
       c.on('open', () => {
-        const t = local(); for (const [k, at] of knocked) if (t - at > 12) knocked.delete(k);
-        const r = [...new Set([uid, ...links.keys(), ...knocked.keys()])].filter(k => k !== id).slice(0, 10); knocked.set(id, t);
-        c.send(JSON.stringify({ r, full: cb.full(id) })); setTimeout(() => { try { c.close(); } catch { /* gone */ } }, 4000);
+        for (const [k, at] of knocked) if (aw - at > 12) knocked.delete(k);
+        const r = [...new Set([uid, ...links.keys(), ...knocked.keys()])].filter(k => k !== id).slice(0, 10); knocked.set(id, aw);
+        c.send(JSON.stringify({ r, h: uid, full: cb.full(id) })); setTimeout(() => { try { c.close(); } catch { /* gone */ } }, 4000);
       });
     });
-    p.on('disconnected', () => { doorT = local() + 2; });
+    p.on('disconnected', () => { doorT = Math.max(doorT, aw + .5); });
   }
   async function claim() { // the host opens the door; if somebody else holds it, the room was split: go and meet them
     nextDoor = Infinity; const my = code;
-    try { const p = await start(doorId()); if (closed || !host || my !== code) p.destroy(); else useDoor(p); }
-    catch (e) { if (!closed && host && e.code === 'taken' && ++tries > 1 && me && !me.disconnected) knock().then(r => { for (const id of r) if (!links.has(id)) dial(id); }, () => {}); }
-    nextDoor = local() + Math.min(8, 1.5 + tries);
+    try { Peer ||= await loadPeer(); const p = await start(doorId()); if (closed || cut || !host || door || my !== code) p.destroy(); else useDoor(p); }
+    catch (e) { if (!closed && host && e.code === 'taken' && ++tries > 1) meet(); }
+    nextDoor = aw + Math.min(8, 1.5 + tries);
   }
-  const shut = () => { if (door) { const d = door; door = null; doorOpen = false; d.destroy(); } };
+  const meet = () => knock().then(r => { if (closed) return r; if (r.ids) for (const id of r.ids) if (!links.has(id)) { calls.delete(id); dial(id); } return r; });
+  const shut = () => { if (door) { const d = door; door = null; d.destroy(); } };
+
+  /* ---- relay ---- */
+  async function useRelay() {
+    if (relay || relayBusy || closed || cut || opt.relay === '0') { if (opt.relay === '0') relayErr = true; return; } relayBusy = true; relayAt = aw;
+    try {
+      const own = `{"u":"${uid}"`, m = await import('./relay.js'), r = await m.open(code, uid, JSON.stringify({ u: uid, q: 1, x: 1 }), { text: t => { if (closed || cut || t.startsWith(own)) return; heardR = aw; cb.text(t, '*'); }, change: () => { if (!closed) cb.linked(''); } });
+      if (closed || cut) r.close(false); else { relay = r; relayErr = false; }
+    } catch (e) { relayErr = true; relayAt = aw; console.warn('[net] relay', e?.message || e); } finally { relayBusy = false; }
+  }
+  const relayDown = () => relayErr || (!!relay && relay.failed), quiet = () => (relay?.up ? local() - relay.quietFrom : -1);
+
   return {
-    kind: 'peer', probe: 0, seek: 12000, settle: 500, expected: () => wanted,
-    async open(c, id, creating) {
-      if (typeof RTCPeerConnection === 'undefined') throw fail('unavailable');
-      code = c; uid = id; closed = false; Peer = await loadPeer(); if (closed) throw fail('cancelled');
-      if (creating) { host = true; const p = await start(doorId()); if (closed) { p.destroy(); throw fail('cancelled'); } useDoor(p); }
-      const p = await start(PRE + uid); if (closed) { p.destroy(); throw fail('cancelled'); } me = p;
-      me.on('connection', k => { const who = from(k.peer); if (who && k.serialization === 'raw') hook(k, who); else k.close(); });
-      if (!creating) for (const who of await knock()) { wanted.add(who); dial(who); }
+    kind: 'peer', probe: 0, seek: 12000, settle: 500, get relay() { return relay; }, get D() { return D; }, get doorOpen() { return !!door && !door.disconnected; },
+    async open(c, id, creating, own) {
+      code = c; uid = id; opened = local(); const rtc = typeof RTCPeerConnection !== 'undefined'; if (!rtc) { D = 'net'; if (opt.relay === '0') throw fail('unavailable'); }
+      if (creating) {
+        host = true; wantRelay = true; useRelay(); let state = rtc ? '' : 'net';
+        const direct = async () => { Peer ||= await loadPeer(); if (closed) return; const [d, m] = await Promise.allSettled([start(doorId()), register()]); if (d.status === 'fulfilled') { if (closed) d.value.destroy(); else useDoor(d.value); state = 'ok'; } else { nextDoor = aw + 4; throw d.reason; } };
+        if (rtc) direct().catch(e => { state = e.code === 'taken' ? 'taken' : 'net'; });
+        for (;;) { // the door is the usual way; without it the relay will do, after asking there whether the code is in use
+          await sleep(30); if (closed) throw fail('cancelled'); const t = local() - opened;
+          if (state === 'ok') return; if (state === 'taken') { if (!own) throw fail('taken'); state = 'net'; } // own: my own code, still held by my page of a moment ago
+          if ((state === 'net' || t > 5) && relay?.up) { this.probe = 1600; return; } if ((state === 'net' && relayDown()) || t > 11) throw fail('network');
+        }
+      }
+      quick = own ? .6 : 1; const slow = setTimeout(() => { if (!links.size) { wantRelay = true; useRelay(); } }, own ? 0 : 1200); // direct links usually need less than that
+      if (rtc) (async () => {
+        try { await register(); } catch (e) { if (closed) return; D = 'net'; }
+        if (D !== 'net') { D = ''; for (let i = 0; i < 3 && !closed; i++) { const r = await knock(); if (closed) return; D = r.res; if (r.ids) { for (const who of r.ids) { wanted.add(who); dial(who); } return; } if (D !== 'free') break; if (!wantRelay) { wantRelay = true; useRelay(); } await sleep(1500); } }
+        clearTimeout(slow); if (!closed && D !== 'full') { wantRelay = true; useRelay(); }
+      })();
+      else { wantRelay = true; useRelay(); }
     },
+    verdict() { // while nobody has answered yet: may we give up?
+      if (D === 'full') return 'full'; const q = quiet(), silent = q > 2.3 * quick, off = relayDown() || (relayAt && !relay?.up && local() - opened > 9);
+      if (D === 'free' && (silent || off)) return 'not_found'; if (D === 'net' && silent) return 'not_found'; if (D === 'net' && off) return 'network'; return '';
+    },
+    expected: () => { if (D === 'list') for (const id of [...wanted]) if (!links.has(id) && local() - opened > 5) wanted.delete(id); return wanted; },
     send(p, text, control) {
-      for (const L of links.values()) { const f = L.fast; if (!control && f && f.readyState === 'open') { if (f.bufferedAmount < 16000) try { f.send(text); } catch { /* closing */ } } else if (L.conn.open) L.conn.send(text); }
+      if (cut) return;
+      for (const L of links.values()) {
+        const f = L.fast; if (!control && L.ok && f && f.readyState === 'open') { if (f.bufferedAmount < 16000) try { f.send(text); } catch { /* closing */ } }
+        else if (L.conn.open && !(L.conn.dataChannel?.bufferedAmount > 60000)) L.conn.send(text);
+      }
+      if (!relay?.up || p.x) return; const t = local(), all = control || p.y || !!p.m; let echo = false; if (p.e) for (let i = 0; i < p.e.length; i += 3) if (!fresh(p.e[i])) echo = true; // somebody on the relay waits for the time: never held back
+      if (all) { if ((echo || t - sentC > .28) && (!recs.size || needs.length || aw - heardR < 6 || p.j)) { sentC = t; relay.control(text); } }
+      else if (echo || t - sentF > .1) { let any = false; for (const r of recs.values()) if (r.rl && r.rl.includes(uid)) any = true; if (any) { sentF = t; relay.state(text); } }
     },
-    relay(text, a, direct) { for (const [id, L] of links) if (id !== a && !direct.includes(id) && L.conn.open) L.conn.send('R' + text); }, // host passes on packets between two players who cannot reach each other
-    links: () => [...links.keys()],
-    tick(now, isHost, seenByOthers) {
-      host = isHost; if (!host && door) shut();
-      if (host && !door && now > nextDoor) claim();
-      if (me && me.disconnected && !me.destroyed && now > nextFix) { nextFix = now + 4; try { me.reconnect(); } catch { /* next time */ } } // broker line dropped; the ride itself goes on
-      if (door && door.disconnected && now > doorT) { doorT = now + 4; if (door.destroyed) { door = null; nextDoor = 0; } else try { door.reconnect(); } catch { door = null; nextDoor = 0; } }
-      for (const [id, at] of seenByOthers) if (!links.has(id) && now - at > (uid < id ? 2 : 6)) dial(id); // a link of the mesh is missing
+    // the host passes on what it hears from one player to those who do not hear them: a direct link they lack, or a relay they are not on
+    pass(text, a, direct, viaRelay) { if (cut) return; for (const [id, L] of links) if (id !== a && !direct.includes(id) && L.conn.open && !(viaRelay && recs.get(id)?.rl) && !(L.conn.dataChannel?.bufferedAmount > 30000)) L.conn.send('R' + text); },
+    links: () => [...links.keys()].filter(fresh), listening: () => (relay?.up ? needs : null),
+    lineUp: () => online() && (meUp() || !!door && !door.disconnected || !!relay?.up),
+    hostState() { // the host has gone silent: is the room free, held by somebody, or am I the one who is cut off?
+      if (!online() || (!meUp() && !relay?.up)) return 'offline'; const k = aw - lastKnock.at < 9 ? lastKnock.res : ''; const nobody = quiet() > 3 || relayDown();
+      if (meUp() && !(k === 'net' && relay?.up)) return k === 'free' && nobody ? 'free' : k && k !== 'free' && k !== 'net' ? 'held' : ''; return quiet() > 6 ? 'free' : '';
     },
+    seekHost() { if (!knocking && aw - lastKnock.at > 3.5) return meet(); return null; },
+    tick(now, isHost, members, seen, hid, trouble) {
+      aw += Math.min(1.2, Math.max(0, now - lastT)); lastT = now; host = isHost; recs = members; hostId = hid; if (cut) return;
+      if (aw - hbAt > 4) { hbAt = aw; for (const p of [me, door]) if (p && !p.disconnected && !p.destroyed) try { p.socket?.send({ type: 'HEARTBEAT' }); } catch { /* reconnects below */ } } // PeerJS' own timer sleeps in a hidden tab
+      if (typeof RTCPeerConnection !== 'undefined') {
+        if (!me && aw > nextMe) register().catch(() => {});
+        if (!host && door) shut(); if (host && !door && aw > nextDoor) claim();
+        if (me?.destroyed) { me = null; nextMe = Math.min(nextMe, aw + 1); } else if (me && me.disconnected && aw > nextFix && opt.broker !== '0' && online()) { nextFix = aw + 4; try { me.reconnect(); } catch { /* next time */ } } // broker line dropped; the ride itself goes on
+        if (door && door.disconnected && aw > doorT) { doorT = aw + 4; if (door.destroyed) { door = null; nextDoor = 0; } else try { door.reconnect(); } catch { door = null; nextDoor = 0; } }
+      }
+      for (const [id, L] of links) { if (aw - L.at > 8) calls.delete(id); // this link holds: next time dial at once again
+        if (L.fast?.readyState === 'open' && (!L.ok || aw - L.at < 6) && aw - L.hi > .5) { L.hi = aw; try { L.fast.send('F'); } catch { /* closing */ } } if (aw - L.heard > 9) { links.delete(id); lost.set(id, aw); try { L.conn.close(); } catch { /* gone */ } cb.gone(id); } }
+      // who is in the room, and whom can I not reach?
+      const H = recs.get(hostId), miss = [];
+      const look = (id, since) => {
+        if (id === uid || fresh(id)) return; const l = lost.get(id), wait = l !== undefined ? aw - l > (uid < id ? .2 : 2.5) : now - since > (uid < id ? 4 : 8); if (wait) dial(id);
+        if (l === undefined && now - since < 1.5 && links.size) return; if (!host && id !== hostId && fresh(hostId) && H?.d?.includes(id)) return; miss.push(id);
+      };
+      for (const r of recs.values()) if (r.o > 0) look(r.id, r.born); for (const [id, at] of seen) if (!recs.has(id)) look(id, at);
+      needs = miss; const use = host || trouble || miss.length > 0 || (wantRelay && !recs.size); if (use) idle = aw;
+      if (relay) { relay.listen(miss); relay.tick(); if (aw - idle > 12) { relay.close(false); relay = null; } } else if (use && !relayBusy && (!relayErr || aw - relayAt > 15)) useRelay();
+    },
+    wake(gap) { // the page was asleep, or the network changed: trust nothing, ask everybody
+      for (const L of links.values()) L.heard = Math.min(L.heard, aw - FRESH + 1.5); relay?.check(); nextFix = doorT = 0; for (const c of calls.values()) c.at = -99; if (nextMe < Infinity) nextMe = 0;
+      if (gap > 20) for (const p of [me, door]) if (p && !p.destroyed && !p.disconnected) try { p.disconnect(); } catch { /* reconnects in tick */ }
+    },
+    cut(on) { // for tests: nothing gets in or out any more, as if the network cable was pulled
+      cut = on; if (!on) { nextFix = doorT = nextDoor = 0; nextMe = 0; relayErr = false; return; }
+      for (const L of links.values()) { L.conn.close(); } links.clear(); if (me) { me.destroy(); me = null; nextMe = Infinity; } if (door) { door.destroy(); door = null; } if (relay) { relay.close(false); relay = null; } for (const id of recs.keys()) cb.gone(id);
+    },
+    unlink() { for (const L of [...links.values()]) L.conn.close(); }, // for tests: only the direct links break
     close() {
-      closed = true; const a = me, L = [...links.values()]; me = null; links.clear(); dialing.clear(); wanted.clear(); knocked.clear(); shut();
+      closed = true; const a = me, L = [...links.values()]; me = null; links.clear(); shut(); if (relay) { relay.close(true); relay = null; }
       if (a) setTimeout(() => { for (const l of L) try { l.conn.close(); } catch { /* gone */ } a.destroy(); }, 250); // let the bye out first
     },
   };
@@ -178,25 +267,30 @@ function peerTransport(cb) {
 
 /* ====================================================== the room ====================================================== */
 export function create(ctx) {
-  const Q = new URLSearchParams(location.search), opt = { net: Q.get('net'), lag: +Q.get('lag') || 0, loss: +Q.get('loss') || 0, ...ctx.netOpts };
+  const Q = new URLSearchParams(location.search), opt = { net: Q.get('net'), lag: +Q.get('lag') || 0, loss: +Q.get('loss') || 0, direct: Q.get('direct'), broker: Q.get('broker'), relay: Q.get('relay'), ...ctx.netOpts };
   const S = ctx.state, bikeOk = new Set((ctx.bikes?.BIKES || []).map(b => b.id)); if (!bikeOk.size) bikeOk.add('vanta');
   const L0 = ctx.ROAD ? ctx.ROAD.LEFT_WALL : -30, R0 = ctx.ROAD ? ctx.ROAD.RIGHT_WALL : 30;
   const kind = opt.net === 'local' ? 'local' : window.claude?.use ? 'claude' : 'peer';
   if (kind === 'claude') try { Promise.resolve(window.claude.use('room')).catch(() => {}); } catch { /* asked again later */ } // can take long: ask early
-  const makeT = kind === 'local' ? cb => localTransport(cb, opt) : kind === 'claude' ? claudeTransport : peerTransport;
+  const makeT = kind === 'local' ? cb => localTransport(cb, opt) : kind === 'claude' ? claudeTransport : cb => peerTransport(cb, opt);
 
   /* ---------- players ---------- */
   const player = (id, isMe) => ({ id, name: 'Rider', isMe, isHost: false, bike: 'vanta', phase: 'lobby', in: false, s: 0, x: 0, xv: 0, speed: 0, lean: 0, wheelie: 0, throttle: 0, brake: 0, rpm: 1300, finish: 0, top: 0, score: 0 });
   // what I know about one other player. S, V: shown place and speed; e, de: smoothed difference to the extrapolated one (x: the same sideways)
-  const record = id => ({ id, P: player(id, false), o: 0, j: 1, hid: 0, q: -1, qf: -1, mrev: '', silent: 0, cut: false, asked: 0, d: null, game: '', fin: 0, el: 0, er: 0, ea: 0, pend: false,
+  const record = id => ({ id, P: player(id, false), o: 0, c: 0, j: 1, hid: 0, q: -1, qf: -1, mrev: '', silent: 0, cut: false, asked: 0, d: null, k: null, rl: null, a: 0, born: local(), taken: false, look: 0, lookAt: 0, game: '', fin: 0, el: 0, er: 0, ea: 0, pend: false,
     has: false, fresh: false, snapN: -1, snap: true, at: 0, pt: 0, ps: 0, px: 0, pxv: 0, pv: 0, pa: 0, plean: 0, pwh: 0, pthr: 0, pbrk: 0, prpm: 1300, e: 0, de: 0, ex: 0, dex: 0, V: 0, XV: 0 });
+  /* ---------- rooms this browser created ---------- */
+  const OWN = 'redline-boys:room' + (Q.get('who') || ''), OWN_FOR = 12 * 3600e3;
+  const owns = code => { try { const o = JSON.parse(localStorage.getItem(OWN) || 'null'); return !!o && o.code === code && Date.now() - o.t < OWN_FOR; } catch { return false; } };
+  const remember = code => { try { localStorage.setItem(OWN, JSON.stringify({ code, t: Date.now() })); } catch { /* private mode */ } };
+  let owner = 0, epoch = 0, tookOver = '', tookAt = -99, downAt = 0, wallTick = 0, ticker = null;
   const recs = new Map(), dead = new Set(), listeners = {}, others = new Map();
   let me = player('', true), T = null, sess = 0, joining = false, order = 0, maxOrder = 0, hostId = '', hidden = document.hidden ? 1 : 0, playing = '';
   const net = {
-    status: 'off', code: '', isHost: false, myId: '', players: [], remotes: [], game: null, live: false, kind,
-    now, T: () => (net.game ? now() - net.game.at : 0), create: createRoom, join: joinRoom, leave: () => stop(null), setName(n) { me.name = cleanName(n); touch(); emit('players'); },
+    status: 'off', reconnecting: false, code: '', isHost: false, myId: '', players: [], remotes: [], game: null, live: false, kind,
+    now, T: () => (net.game ? now() - net.game.at : 0), create: createRoom, join: joinRoom, leave: () => { epoch++; stop(null); }, owns, setName(n) { me.name = cleanName(n); touch(); emit('players'); },
     startGame, enter, exit, update, on(ev, fn) { (listeners[ev] ||= new Set()).add(fn); return () => listeners[ev].delete(fn); },
-    debug: { recs, get offset() { return off; }, get rtt() { return bestDelay; }, get transport() { return T; }, stats: { out: 0, in: 0, bytes: 0, snaps: 0 } },
+    debug: { recs, get offset() { return off; }, get rtt() { return bestDelay; }, get transport() { return T; }, get clock() { return { samples, bestDelay }; }, stats: { out: 0, in: 0, bytes: 0, snaps: 0 } },
   };
   const stats = net.debug.stats;
   function emit(ev, d) { const l = listeners[ev]; if (l) for (const f of [...l]) try { f(d); } catch (e) { console.error('[net on ' + ev + ']', e); } }
@@ -214,7 +308,7 @@ export function create(ctx) {
   function slew(t) { // called often; while riding the clock is only bent, never set back
     const dt = Math.min(2, Math.max(0, t - tickAt)); tickAt = t; if (net.isHost) { offT = off; return; }
     const e = offT - off; if (e === 0) return;
-    if (!net.live || e > 2) { off = offT; return; }
+    if (!net.live || e > 2 || e < -2) { off = offT; return; } // seconds apart: two halves with different clocks have met, the host's counts
     const lim = (Math.abs(e) > .25 ? .3 : .03) * dt; off += Math.max(-lim, Math.min(lim, e * Math.min(1, dt * 2)));
   }
 
@@ -224,8 +318,9 @@ export function create(ctx) {
   function phaseNow() { const p = S.phase; return !net.live ? 0 : Math.max(0, PHASES.indexOf(p)); }
   function buildMeta() {
     const g = net.game, m = { v: 1, o: order, x: maxOrder, n: me.name, b: me.bike };
-    if (joining) m.j = 1; if (hidden) m.h = 1; if (playing) m.i = playing; if (me.finish) m.fin = r3(me.finish);
-    if (g) m.g = [g.id, g.n, MODES.indexOf(g.mode), THEMES.indexOf(g.theme), g.seed, r3(g.at), g.grid]; if (T?.links) m.d = T.links(); return m;
+    if (joining) m.j = 1; if (owner) m.c = 1; if (hidden) m.h = 1; if (playing) m.i = playing; if (me.finish) m.fin = r3(me.finish);
+    if (g) m.g = [g.id, g.n, MODES.indexOf(g.mode), THEMES.indexOf(g.theme), g.seed, r3(g.at), g.grid]; if (T?.links) { m.d = T.links(); const k = []; for (const r of recs.values()) if (r.o > 0 && !r.j && r.silent < 4 && !m.d.includes(r.id)) k.push(r.id); if (k.length) m.k = k; const l = T.listening(); if (l) m.r = l; }
+    if (!net.isHost && recs.get(hostId)?.silent < 3) m.a = 1; if (tookOver && local() - tookAt < 30) m.t = tookOver; return m;
   }
   function send(t, stamp) {
     if (!T) return;
@@ -240,21 +335,22 @@ export function create(ctx) {
     if (joining && !order) p.y = 1; else for (const r of recs.values()) if (r.silent > 2.6 && t - r.asked > .6) { r.asked = t; p.y = 1; }
     reply = false; sentAt = t; const text = JSON.stringify(p); stats.out++; stats.bytes += text.length; T.send(p, text, ctl);
   }
-  const hungry = t => T && !net.isHost && hostId && (samples < 6 ? t - lastSample > .1 : t - lastSample > 4);
+  const hungry = t => T && !net.isHost && hostId && !net.reconnecting && (samples < 6 ? t - lastSample > .1 : t - lastSample > (net.live ? 1 : 4));
 
   /* ---------- receiving: nothing in here is trusted ---------- */
   function onText(text, link) {
     if (text.length > 4000) return; let rel = false; if (text[0] === 'R') { rel = true; text = text.slice(1); }
-    let p; try { p = JSON.parse(text); } catch { return; } onPacket(p, rel ? '' : link, rel ? null : text);
+    let p; try { p = JSON.parse(text); } catch { return; } const via = link === '*'; onPacket(p, rel || via ? '' : link, rel ? null : text, via);
   }
-  function onPacket(p, link, text) {
+  function onPacket(p, link, text, via) {
     if (!T || !p || typeof p !== 'object' || typeof p.u !== 'string' || !UID.test(p.u) || p.u === net.myId || dead.has(p.u) || (link && link !== p.u)) return;
     const t = local(), q = int(p.q, 0, 1e9, -1); let r = recs.get(p.u);
-    if (net.isHost && text && r?.d && T.relay) T.relay(text, p.u, r.d);
-    if (p.x === 1) { dead.add(p.u); if (dead.size > 200) dead.delete(dead.values().next().value); drop(p.u); return; }
+    if (net.isHost && text && r?.d && T.pass) T.pass(text, p.u, r.d, via);
+    if (p.x === 1) { dead.add(p.u); if (dead.size > 200) dead.delete(dead.values().next().value); if (p.u === hostId) { tookOver = p.u; tookAt = t; touch(); } drop(p.u); return; } // tell those who missed the host's goodbye
+    if (p.x === 2) { drop(p.u); return; } // gone for now, may come back
     if (!r) { if (recs.size >= 14) return; r = record(p.u); recs.set(p.u, r); touch(); }
-    if (q < 0 || q === r.q || q < r.q - 400) return; stats.in++; r.silent = 0; r.cut = false; const newest = q > r.q; if (newest) r.q = q;
-    if (typeof p.l === 'number' && p.l > r.el - 5 && newest) { r.el = p.l; r.er = r3(now()); r.pend = true; if (p.w) reply = reply || t - sentAt > .09; }
+    if (q < 0 || q === r.q || q < r.q - 400) return; stats.in++; r.silent = 0; r.look = 0; r.cut = false; const newest = q > r.q; if (newest) r.q = q;
+    if (typeof p.l === 'number' && p.l > r.el - 5 && newest) { if (p.w) { r.el = p.l; r.er = r3(now()); r.pend = true; if (!net.live) reply = reply || t - sentAt > .09; } }
     if (p.y) reply = true;
     if (p.m && typeof p.m === 'object' && newest) onMeta(r, p.m);
     if (Array.isArray(p.f) && q > r.qf && typeof p.t === 'number' && p.t > -1e7 && p.t < 1e7) { r.qf = q; onState(r, p.f, p.t); }
@@ -263,15 +359,16 @@ export function create(ctx) {
     pump();
   }
   function onMeta(r, m) {
-    if (m.v !== 1) return; const P = r.P, key = JSON.stringify(m); if (key === r.mrev) return; r.mrev = key; let ch = false;
-    r.o = int(m.o, 0, 1e6, 0); r.j = m.j ? 1 : 0; r.hid = m.h ? 1 : 0; maxOrder = Math.max(maxOrder, int(m.x, 0, 1e6, 0), r.o);
+    if (m.v !== 1) return; if (typeof m.t === 'string' && m.t === hostId && recs.get(hostId)?.silent > HOST_LOST) recs.get(hostId).taken = true; // somebody else knows that the host is gone
+    const P = r.P, key = JSON.stringify(m); if (key === r.mrev) return; r.mrev = key; let ch = false;
+    r.o = int(m.o, 0, 1e6, 0); r.j = m.j ? 1 : 0; r.c = m.c === 1 ? 1 : 0; r.hid = m.h ? 1 : 0; maxOrder = Math.max(maxOrder, int(m.x, 0, 1e6, 0), r.o);
     const n = cleanName(m.n), b = bikeOk.has(m.b) ? m.b : 'vanta'; if (n !== P.name) { P.name = n; ch = true; } if (b !== P.bike) { P.bike = b; ch = true; }
-    r.game = typeof m.i === 'string' ? m.i.slice(0, 12) : ''; r.fin = num(m.fin, 0, 36000); r.d = Array.isArray(m.d) ? m.d.filter(x => typeof x === 'string' && UID.test(x)).slice(0, 12) : null;
-    if (m.g) onGame(m.g); const inn = !!net.game && r.game === net.game.id; if (inn !== P.in) { P.in = inn; r.snap = true; ch = true; } P.finish = inn ? r.fin : 0;
+    r.game = typeof m.i === 'string' ? m.i.slice(0, 12) : ''; r.fin = num(m.fin, 0, 36000); const ids = a => (Array.isArray(a) ? a.filter(x => typeof x === 'string' && UID.test(x)).slice(0, 12) : null); r.d = ids(m.d); r.k = ids(m.k); r.rl = ids(m.r); r.a = m.a ? 1 : 0;
+    if (m.g) onGame(m.g, r.id); const inn = !!net.game && r.game === net.game.id; if (inn !== P.in) { P.in = inn; r.snap = true; ch = true; } P.finish = inn ? r.fin : 0;
     const known = net.players.includes(P); arrange(); if (ch && known) emit('players');
   }
-  function onGame(g) { // everybody repeats the game they know, so it survives a host who leaves; the later one wins
-    if (!Array.isArray(g) || typeof g[0] !== 'string' || !/^[a-z0-9]{6}$/.test(g[0])) return; const n = int(g[1], 1, 1e6, 0), c = net.game; if (!n || (c && (n < c.n || (n === c.n && g[0] <= c.id)))) return;
+  function onGame(g, who) { // everybody repeats the game they know, so it survives a host who leaves; the later one wins
+    if (!Array.isArray(g) || typeof g[0] !== 'string' || !/^[a-z0-9]{6}$/.test(g[0])) return; const n = int(g[1], 1, 1e6, 0), c = net.game; if (!n || (c && (n < c.n || (n === c.n && (g[0] === c.id || net.isHost || (who !== hostId && g[0] < c.id)))))) return;
     if (!MODES[g[2]] || !THEMES[g[3]] || !Number.isInteger(g[4]) || g[4] < 0 || g[4] > 2 ** 31 || typeof g[5] !== 'number' || !(Math.abs(g[5]) < 1e7) || !Array.isArray(g[6])) return;
     setGame({ id: g[0], n, mode: MODES[g[2]], theme: THEMES[g[3]], seed: g[4], at: g[5], grid: g[6].filter(x => typeof x === 'string' && UID.test(x)).slice(0, MAX) });
   }
@@ -291,8 +388,8 @@ export function create(ctx) {
   }
 
   /* ---------- who is here, who is host ---------- */
-  const rank = (a, b) => a.j - b.j || a.o - b.o || (a.id < b.id ? -1 : 1), row = [], mine = { id: '', j: 1, o: 0, P: null };
-  function ranking() { row.length = 0; mine.id = net.myId; mine.j = joining ? 1 : 0; mine.o = order; mine.P = me; row.push(mine); for (const r of recs.values()) if (r.o > 0) row.push(r); return row.sort(rank); }
+  const rank = (a, b) => a.j - b.j || b.c - a.c || a.o - b.o || (a.id < b.id ? -1 : 1), row = [], mine = { id: '', j: 1, c: 0, o: 0, P: null };
+  function ranking() { row.length = 0; mine.id = net.myId; mine.j = joining ? 1 : 0; mine.o = order; mine.c = owner; mine.P = me; row.push(mine); for (const r of recs.values()) if (r.o > 0) row.push(r); return row.sort(rank); }
   function arrange() {
     if (!T || joining) return; const l = ranking(), at = l.indexOf(mine);
     if (at >= MAX) { if (net.status === 'on') stop('full'); else quit(); return; } // two came in at the very same time and the last seat went to the other one
@@ -316,57 +413,89 @@ export function create(ctx) {
     if (!(riding && ups) && t - sentAt >= every - .002) send(t, 0);
   }
   function beat() {
-    if (!T) return; pump(); if (!T) return; const t = local(), dt = Math.min(1.2, t - silentTick); silentTick = t; // time I slept through myself does not count against others
+    if (!T) return; const t = local(), wall = Date.now() / 1000, slept = Math.max(t - silentTick, wall - wallTick), stood = wall - wallTick - (t - silentTick);
+    if (slept > 3 && stood > .75 && stood < 86400) { off += stood; offT += stood; if (!net.isHost) clearClock(); } // on some phones the page clock stands still while the phone sleeps
+    const dt = Math.min(1.2, t - silentTick); silentTick = t; wallTick = wall; // time I slept through myself does not count against others
+    if (slept > 4) awake(slept);
+    pump(); if (!T) return; const peer = !!T.hostState, up = !peer || T.lineUp(); if (up) downAt = 0; else if (!downAt) downAt = t;
     if (T.trust && T.online && !T.online()) { /* my own line is down */ } else if (!joining) for (const r of recs.values()) {
-      r.silent += dt; const lim = T.trust ? 90 : r.hid && !r.cut ? SILENT_HIDDEN : SILENT; if (r.silent > 2.6 && t - r.asked > .6) reply = true; if (r.silent > lim) drop(r.id); if (!T) return; }
-    if (T.tick) {
-      if (T.links) { for (const r of recs.values()) if (r.d) for (const id of r.d) if (id !== net.myId && !dead.has(id) && !others.has(id)) others.set(id, t); for (const id of others.keys()) { let ok = false; for (const r of recs.values()) if (r.d?.includes(id)) ok = true; if (!ok || dead.has(id)) others.delete(id); } }
-      T.tick(t, net.isHost, others);
+      r.silent += dt; if (r.silent > 2.6 && t - r.asked > .6) reply = true; if (peer && r.id === hostId) continue; // the host is looked after below
+      const lim = T.trust ? 90 : r.hid && !r.cut ? SILENT_HIDDEN : net.reconnecting ? OFFLINE : SILENT; if (r.silent > lim) drop(r.id); if (!T) return; }
+    if (peer && !joining) guard(t); if (!T) return; tickT(t);
+  }
+  // The host is silent. Taking over at once would split the room as soon as they are merely out of reach, so: look for them on every way first.
+  // Only when the code is free again (nobody holds the door, nobody answers on the relay) the next in line carries on; when somebody holds it and
+  // we cannot get to them, the connection is given up, because a second room with the same code helps nobody.
+  function guard(t) {
+    const h = net.isHost ? null : recs.get(hostId), lost = !!h && h.silent > HOST_LOST, rc = lost || (downAt > 0 && t - downAt > 4 && (net.isHost || !h));
+    if (lost) {
+      T.seekHost()?.then(r => { if (T && r.by && r.by !== h.id && r.by !== net.myId && h.silent > HOST_LOST) h.taken = true; }); // another player answers at the door: they are the host now
+      const st = T.hostState(); if (st !== 'offline') h.look += Math.min(1.2, t - (h.lookAt || t)); h.lookAt = t; // look: how long I have searched with a working line of my own
+      let seen = false; for (const r of recs.values()) if (r !== h && r.a && r.silent < 3) seen = true; // somebody still hears the host
+      if (h.taken || (st === 'free' && !seen && h.look > 6 && h.silent > (h.hid ? SILENT_HIDDEN : TAKE_OVER))) { if (!h.taken) { tookOver = h.id; tookAt = t; } for (const r of recs.values()) if (r !== h) r.silent = Math.min(r.silent, 2); setRc(false); touch(); drop(h.id); return; }
+      if (st === 'offline' ? h.silent > OFFLINE : h.look > (h.hid ? SILENT_HIDDEN + 6 : GIVE_UP)) { stop('network'); return; }
     }
+    if (rc !== net.reconnecting) { if (!rc) for (const r of recs.values()) r.silent = Math.min(r.silent, 2); setRc(rc); }
+  }
+  function setRc(v) { if (net.reconnecting === v) return; net.reconnecting = v; if (net.status === 'on') emit('status', net.status); }
+  function awake(gap) { for (const r of recs.values()) { r.silent = Math.min(r.silent, 1.5); r.asked = -99; } reply = true; T?.wake?.(gap); } // my own sleep is nobody else's fault
+  function tickT(t) {
+    if (!T?.tick) return;
+    if (T.links) { const has = (r, id) => r.d?.includes(id) || r.k?.includes(id); for (const r of recs.values()) if (!r.j && r.silent < SILENT) for (const l of [r.d, r.k]) if (l) for (const id of l) if (id !== net.myId && !dead.has(id) && !others.has(id)) others.set(id, t);
+      for (const id of others.keys()) { let ok = false; for (const r of recs.values()) if (r.silent < SILENT && has(r, id)) ok = true; if (!ok || dead.has(id)) others.delete(id); } }
+    T.tick(t, net.isHost, recs, others, hostId, net.reconnecting);
   }
   let timer = 0;
 
   /* ---------- create, join, leave ---------- */
   const cbs = my => { const ok = f => (...a) => (sess === my ? f(...a) : undefined); return {
     text: ok(onText), packet: ok((p, link) => onPacket(p, link, null)), linked: ok(() => { touch(); pump(); }), closed: ok(reason => { if (net.status === 'on') stop(reason === 'full' ? 'full' : 'network'); }),
-    gone: ok((id, sure) => { const r = recs.get(id); if (!r) return; if (sure) drop(id); else { r.cut = true; r.silent = Math.max(r.silent, 3.4); } touch(); }), // it may still be heard through the host
+    gone: ok((id, sure) => { const r = recs.get(id); if (!r) return; if (sure) drop(id); else r.cut = true; touch(); }), // it may still be heard through the host or the relay
     full: id => { let n = 0; for (const p of net.players) if (p.id !== id) n++; return n >= MAX; },
   }; };
   function begin(code, name) {
-    const my = ++sess; clearInterval(timer); recs.clear(); dead.clear(); others.clear(); net.players.length = net.remotes.length = 0; net.game = null; net.live = false; playing = ''; hostId = ''; net.isHost = false; order = maxOrder = 0; seq = 0; snapN = 0; joining = true;
+    const my = ++sess; clearInterval(timer); recs.clear(); dead.clear(); others.clear(); net.players.length = net.remotes.length = 0; net.game = null; net.live = false; playing = ''; hostId = ''; net.isHost = false; order = maxOrder = 0; owner = 0; seq = 0; snapN = 0; joining = true; tookOver = ''; downAt = 0; setRc(false); wallTick = Date.now() / 1000;
     const n = me.name; me = player(newUid(), true); me.name = name === undefined ? n : cleanName(name); me.bike = bikeOk.has(S.bike?.id) ? S.bike.id : 'vanta'; lastBike = S.bike?.id || ''; net.myId = me.id; net.code = code; clearClock(); burst = metaAt = sentAt = -1e9; silentTick = tickAt = local(); reply = false;
     T = makeT(cbs(my)); if (net.status !== 'connecting') { net.status = 'connecting'; emit('status', net.status); } return my;
   }
   const gone = my => { if (my !== sess) throw fail('cancelled'); };
-  function quit() { const t = T; if (!t) return; T = null; clearInterval(timer); const p = { u: net.myId, q: ++seq, x: 1 }; try { t.send(p, JSON.stringify(p), true); } catch { /* line is gone */ } try { t.close(); } catch { /* line is gone */ } }
+  function quit() { const t = T; if (!t) return; T = null; clearInterval(timer); ticker?.terminate(); ticker = null; const p = { u: net.myId, q: ++seq, x: 1 }; try { t.send(p, JSON.stringify(p), true); } catch { /* line is gone */ } try { t.close(); } catch { /* line is gone */ } }
   function stop(reason) {
     if (net.status === 'off') return; sess++; quit(); recs.clear(); net.players.length = net.remotes.length = 0; net.game = null; net.live = false; net.code = ''; net.isHost = false; hostId = ''; playing = ''; joining = false; me.in = false; me.phase = 'lobby'; me.finish = 0;
-    net.status = 'off'; emit('status', 'off'); emit('players'); if (reason) emit('closed', { reason });
+    net.status = 'off'; net.reconnecting = false; emit('status', 'off'); emit('players'); if (reason) emit('closed', { reason });
   }
   const settled = () => { let n = 0; for (const r of recs.values()) if (r.o > 0 && !r.j) n++; return n; };
-  function ready() { joining = false; prevPhase = S.phase; prevS = S.s; touch(); arrange(); if (!T) throw fail('full'); net.status = 'on'; timer = setInterval(beat, 50); emit('status', 'on'); emit('players'); beat(); }
-  async function createRoom(name) {
+  function ready() { joining = false; prevPhase = S.phase; prevS = S.s; touch(); arrange(); if (!T) throw fail('full'); net.status = 'on'; silentTick = local(); wallTick = Date.now() / 1000; timer = setInterval(beat, 50); if (T.hostState) startTicker(); emit('status', 'on'); emit('players'); beat(); }
+  function startTicker() { // hidden pages get a timer tick once a second, later once a minute: too rare to keep the code alive. A worker's timer is not slowed down
+    try { const u = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000)'], { type: 'text/javascript' })); ticker = new Worker(u); URL.revokeObjectURL(u); ticker.onmessage = () => { if (T && local() - silentTick > .8) beat(); }; } catch { ticker = null; }
+  }
+  async function createRoom(name, again) { // again: my own code, opened a second time
     if (net.status !== 'off') stop(null);
     for (let i = 0; i < 6; i++) {
-      const code = pick(4, ALPHA), my = begin(code, name), t = T;
+      const code = again || pick(4, ALPHA), patient = !!again && i > 1, my = begin(code, name), t = T;
       try {
-        await limit(t.open(code, net.myId, true), 12000); gone(my);
-        if (t.probe) { const end = local() + t.probe / 1000; while (local() < end && !settled()) { if (t.tick) t.tick(local(), false, others); send(local(), 0); await sleep(90); gone(my); } if (settled()) throw fail('taken'); }
-        for (const id of [...recs.keys()]) recs.delete(id); order = maxOrder = 1; off = offT = 100 - local(); ft = now(); ready(); return code; // the room's clock starts at 100 s
-      } catch (e) { if (my !== sess) throw fail('cancelled'); if (e.code === 'taken' && i < 5) { quit(); continue; } stop(null); throw e.code ? e : fail('network', String(e)); }
+        await limit(t.open(code, net.myId, true, patient), 12000); gone(my);
+        if (t.probe) { const end = local() + t.probe / 1000; while (local() < end && !settled()) { tickT(local()); send(local(), 0); await sleep(90); gone(my); } if (settled()) throw fail('taken'); }
+        for (const id of [...recs.keys()]) recs.delete(id); order = maxOrder = owner = 1; remember(code); off = offT = 100 - local(); ft = now(); ready(); return code; // the room's clock starts at 100 s
+      } catch (e) { if (my !== sess) throw fail('cancelled'); if (e.code === 'taken' && i < 5) { quit(); if (again) { await sleep(1500); gone(my); } continue; } stop(null); throw e.code ? e : fail('network', String(e)); }
     }
   }
   async function joinRoom(code, name) {
-    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!CODE.test(code)) throw fail('bad_code'); if (net.status !== 'off') stop(null);
-    const my = begin(code, name), t = T, t0 = local(), spin = async (sec, done) => { const end = local() + sec; while (local() < end && !done()) { if (t.tick && t.kind !== 'peer') t.tick(local(), false, others); pump(); await sleep(40); gone(my); } return done(); };
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!CODE.test(code)) throw fail('bad_code'); const e0 = ++epoch;
+    for (let i = 0; ; i++) try { return await joinOnce(code, name); } catch (e) { // my own room and nobody there: friends may be re-opening it this very moment, so look twice, then open it again myself
+      if (e.code !== 'not_found' || !owns(code) || e0 !== epoch) throw e; if (i) { await createRoom(name, code); return; } await sleep(kind === 'peer' ? 500 : 2500); if (e0 !== epoch) throw fail('cancelled'); }
+  }
+  async function joinOnce(code, name) {
+    if (net.status !== 'off') stop(null);
+    const my = begin(code, name), t = T, t0 = local(), spin = async (sec, done) => { const end = local() + sec; while (local() < end && !done()) { tickT(local()); pump(); await sleep(40); gone(my); } return done(); };
     try {
-      await limit(t.open(code, net.myId, false), t.kind === 'claude' ? 22000 : 11800); gone(my);
+      await limit(t.open(code, net.myId, false, owns(code)), t.kind === 'claude' ? 22000 : 11800); gone(my);
       const left = () => Math.max(.5, 12 - (local() - t0)); // for the whole of it
-      if (!await spin(t.kind === 'peer' ? left() : t.seek / 1000, settled)) throw fail(t.kind === 'peer' ? 'network' : 'not_found');
-      await spin(t.expected ? Math.min(3, left()) : t.settle / 2000, () => t.expected && [...t.expected()].every(id => recs.has(id) && recs.get(id).mrev));
+      if (t.verdict) { await spin(left(), () => settled() || t.verdict()); if (!settled()) throw fail(t.verdict() || 'network'); } else if (!await spin(t.seek / 1000, settled)) throw fail('not_found');
+      await spin(t.expected ? Math.min(2.5, left()) : t.settle / 2000, () => { if (!t.expected) return false; const ok = id => id === net.myId || dead.has(id) || !!recs.get(id)?.mrev; for (const id of t.expected()) if (!ok(id)) return false; for (const id of others.keys()) if (!ok(id)) return false; return true; }); // have I met everybody?
       if (settled() >= MAX) throw fail('full');
-      order = maxOrder + 1; touch(); electTemp(); const tSettle = local();
-      await spin(Math.min(4, left()), () => { let hi = 0; for (const r of recs.values()) if (!r.j) hi = Math.max(hi, r.o); if (order <= hi) { order = maxOrder + 1; touch(); } const w = local() - tSettle; return w > t.settle / 1000 && samples >= (w > 1.6 ? 1 : 3); });
+      order = maxOrder + 1; owner = owns(code) ? 1 : 0; touch(); electTemp(); const tSettle = local();
+      await spin(Math.min(6, left()), () => { let hi = 0; for (const r of recs.values()) if (!r.j) hi = Math.max(hi, r.o); if (order <= hi) { order = maxOrder + 1; touch(); } const w = local() - tSettle; return w > t.settle / 1000 && samples >= (w > 1.6 ? 1 : 3); });
       if (!samples) throw fail('network', 'no clock');
       if (!settled()) throw fail('not_found'); if (ranking().indexOf(mine) >= MAX) throw fail('full');
       off = offT; ft = now(); ready();
@@ -390,7 +519,7 @@ export function create(ctx) {
     if (over > 0) { d -= over; k = Math.exp(-over / .6); tail = .6 * (1 - k); } if (d > 1) d = 1; // half a second without news: let it roll out
     const v = r.pv, a = r.pa; let da = d < 0 ? 0 : d > .35 ? .35 : d; if (a < 0 && v + a * da < 0) { da = v / -a; tS = r.ps + v * da * .5; tV = 0; }
     else { const ve = v + a * da; tS = r.ps + (d < 0 ? v * d : v * da + .5 * a * da * da + ve * (d - da)) + ve * tail; tV = ve * k; }
-    if (d < 0) d = 0; if (d < .2) { tX = d; tXV = 1; } else { tXV = Math.exp(-(d - .2) * 15); tX = .2 + (1 - tXV) / 15; } if (over > 0) tXV = 0; tX = r.px + r.pxv * tX; tXV *= r.pxv;
+    if (d < 0) d = 0; if (d < .28) { tX = d; tXV = 1; } else { tXV = Math.exp(-(d - .28) * 12); tX = .28 + (1 - tXV) / 12; } if (over > 0) tXV = 0; tX = r.px + r.pxv * tX; tXV *= r.pxv;
     if (tX < L0) { tX = L0; tXV = 0; } else if (tX > R0) { tX = R0; tXV = 0; }
   }
   function update(dt, state) {
@@ -417,8 +546,17 @@ export function create(ctx) {
   }
 
   /* ---------- page life ---------- */
-  document.addEventListener('visibilitychange', () => { hidden = document.hidden ? 1 : 0; if (!T || net.status !== 'on') return; if (hidden) upAt = -1e9; touch(); send(local(), 0); });
-  addEventListener('pagehide', () => stop('left'));
+  document.addEventListener('visibilitychange', () => {
+    hidden = document.hidden ? 1 : 0; if (!T || net.status !== 'on') return; touch();
+    if (hidden) { upAt = -1e9; send(local(), 0); } else { beat(); if (T) { reply = true; pump(); } } // back again: beat() sees how long I was away and reconnects what broke
+  });
+  addEventListener('online', () => { if (T && net.status === 'on') awake(30); });
+  addEventListener('pagehide', e => {
+    if (!e.persisted || !T?.wake || net.status !== 'on') { stop('left'); return; } // closed or reloaded: goodbye
+    const p = { u: net.myId, q: ++seq, x: 2 }; T.send(p, JSON.stringify(p), true); // kept by the browser (iPhone: back and forward): away, but I may return
+  });
+  addEventListener('pageshow', e => { if (e.persisted && T && net.status === 'on') { hidden = 0; touch(); beat(); if (T) awake(30); } });
+  net.debug.cut = v => T?.cut?.(v); net.debug.unlink = () => T?.unlink?.();
   ctx.net = net;
   return { update, net };
 }
