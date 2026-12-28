@@ -28,7 +28,7 @@ Whoever creates the room is the host. If the host reloads or loses the connectio
 
 ### On a phone
 
-Press Ride and turn the phone sideways: the game plays in landscape, even when rotation lock is on.
+Turn the phone sideways: the whole game is in landscape, even when rotation lock is on. Only the two screens where you type a name or a code stay upright, like the phone's keyboard.
 
 - Left thumb on the pad steers. Brake and wheelie are on the right, and the gas is automatic.
 - The menu and the pause screen have two switches: steer with your thumb or by tilting the phone, and gas automatic or on a button.

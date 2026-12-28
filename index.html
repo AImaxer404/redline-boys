@@ -15,10 +15,11 @@
 html,body{margin:0;height:100%;background:#0b0c0e;overflow:hidden;color:#fff;font-family:system-ui,sans-serif}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 html{overscroll-behavior:none;-webkit-text-size-adjust:100%}
-/* phone held upright while riding: the picture lies on its side */
+/* phones: the page is upright (or locked), the picture lies on its side */
 .rot #gl,.rot #ui{inset:auto;top:0;left:100%;width:var(--vw);height:var(--vh);transform-origin:0 0;transform:rotate(90deg)}
 .rot #ui{--l:max(22px,env(safe-area-inset-top))!important;--r:max(22px,env(safe-area-inset-bottom))!important;--t:max(18px,env(safe-area-inset-right))!important;--b:max(20px,env(safe-area-inset-left))!important}
 #boot{position:fixed;inset:0;display:grid;place-items:center;background:#0b0c0e;z-index:50;transition:opacity .6s;font-size:18px}
+@media (orientation:portrait) and (pointer:coarse){#boot{align-content:center;gap:12px}#boot::after{content:"Turn your phone sideways";font-size:24px;font-weight:700}}
 #boot.off{opacity:0;pointer-events:none}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

@@ -300,7 +300,7 @@ export async function create(ctx) {
     if (enter[screen]) { e.preventDefault(); enter[screen](); }
   });
   function show(name) { // '' = riding
-    if (screen === name) return; screen = name;
+    if (screen === name) return; screen = name; view.sync?.();
     for (const k in focusOn) on(k, k === name);
     on('hud', name === '' || name === 'crash'); on('crash', name === 'crash'); on('touch', name === '');
     const f = focusOn[name]?.();

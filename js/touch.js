@@ -1,5 +1,5 @@
 // Riding on a phone or tablet: thumb pad or tilt steering, brake, wheelie, gas (automatic or a button), full screen in landscape.
-// main.js turns the picture on its side while riding if the phone is held upright (ctx.view.rot); everything here is in the turned picture's own axes.
+// main.js turns the picture on its side if the page is upright (ctx.view.rot); everything here is in the turned picture's own axes.
 import { clamp } from './util.js';
 
 const CSS = `
@@ -23,7 +23,7 @@ const CSS = `
 .touch.tilt .zone,.touch.tilt .pad{display:none}
 .lvl{position:absolute;left:50%;bottom:var(--b);width:120px;height:4px;margin-left:-60px;border-radius:2px;background:rgba(255,255,255,.3);display:none}.touch.tilt .lvl{display:block}
 .lvl i{position:absolute;left:50%;top:-4px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
-.turn{position:absolute;left:50%;top:52%;width:240px;margin:-60px 0 0 -120px;transform:rotate(-90deg);text-align:center;font:italic 800 27px/1 var(--disp);opacity:0;transition:opacity .3s;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.turn{position:absolute;left:50%;top:50%;width:230px;padding:16px 0 18px;margin:-75px 0 0 -115px;border-radius:18px;background:rgba(8,9,11,.86);pointer-events:none;transform:rotate(-90deg);text-align:center;font:italic 800 27px/1 var(--disp);opacity:0;transition:opacity .3s;text-shadow:0 1px 8px rgba(0,0,0,.8)}
 .turn svg{display:block;margin:0 auto 8px;width:76px;height:76px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 4px rgba(0,0,0,.7))}
 .turn.on{opacity:1}
 /* the two switches in the menu and on the pause screen */
@@ -49,6 +49,7 @@ const CSS = `
  #ui.coarse [data-e=menu]>h1{font-size:38px}#ui.coarse [data-e=menu]>.opts{margin-top:7px}#ui.coarse .opts legend{margin-bottom:2px;font-size:14px;line-height:1.1}#ui.coarse .opts span{padding:7px 12px 6px}#ui.coarse .cta{height:44px;margin-top:9px}
  #ui.coarse .panel{padding-top:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}#ui.coarse [data-e=pause]>h2{font-size:44px}
 }
+@container ui (max-width:640px) and (orientation:landscape){#ui.coarse .opts strong{font-size:21px;white-space:nowrap}#ui.coarse [data-e=menu] .opts span{padding-left:9px;padding-right:6px}#ui.coarse [data-e=menu] .two .gb{padding:0 9px;gap:8px}#ui.coarse [data-e=menu] .two .gb b{font-size:20px}}
 @container ui (max-width:700px) and (max-height:520px) and (orientation:landscape){.pad{width:156px}.tz.brk,.touch.auto .brk{width:84px;height:84px}.touch.auto .whl{right:calc(var(--r) + 98px)}}
 `;
 const PAD = 58, DEAD = 5, TILT = 20, TDEAD = 1.6; // px of thumb travel for full lean, px and degrees of nothing around the middle, degrees for full lean
@@ -59,8 +60,9 @@ export async function create(ctx) {
   const { E, root, ICON } = ui, st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
   E.touch.innerHTML = `<div class="zone hit"></div><div class="pad">${ICON.l}<i></i>${ICON.r}</div>
 <button class="tz whl hit" data-k="wheelie" tabindex="-1">Wheelie</button><button class="tz brk hit" data-k="brake" tabindex="-1">Brake</button><button class="tz gas hit" data-k="throttle" tabindex="-1">Gas</button>
-<div class="lvl"><i></i></div><div class="turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.5" y="2.5" width="8" height="14.5" rx="1.6"/><rect x="2.5" y="13" width="14.5" height="8" rx="1.6" fill="#0a0b0d" fill-opacity=".55"/><path d="M8 4.5a6 6 0 0 0-4 5M4 9.5l-1.3-2M4 9.5l2-1.2"/></svg>Turn your phone</div>`;
-  const $ = s => E.touch.querySelector(s), zone = $('.zone'), pad = $('.pad'), knob = $('.pad i'), dot = $('.lvl i'), turn = $('.turn');
+<div class="lvl"><i></i></div>`;
+  root.insertAdjacentHTML('beforeend', `<div class="turn" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.5" y="2.5" width="8" height="14.5" rx="1.6"/><rect x="2.5" y="13" width="14.5" height="8" rx="1.6" fill="#0a0b0d" fill-opacity=".55"/><path d="M8 4.5a6 6 0 0 0-4 5M4 9.5l-1.3-2M4 9.5l2-1.2"/></svg>Turn your phone</div>`);
+  const $ = s => E.touch.querySelector(s), zone = $('.zone'), pad = $('.pad'), knob = $('.pad i'), dot = $('.lvl i'), turn = root.querySelector('.turn');
   const autoGas = () => gas === 'auto'; let gas = read('gas') === 'button' ? 'button' : 'auto', steer = read('steer') === 'tilt' ? 'tilt' : 'thumb';
 
   /* ---- steering: one number, -1 left to 1 right ---- */
@@ -121,28 +123,27 @@ export async function create(ctx) {
   /* ---- full screen, held in landscape, where the browser can (Android). iPhones cannot: there the picture itself is turned ---- */
   let wide = false;
   function widen() { // needs a tap
-    if (steer === 'tilt' && !tiltOn) tilt(true).then(ok => { if (!ok) noTilt(); });
+    if (steer === 'tilt' && !tiltOn && view.ride) tilt(true).then(ok => { if (!ok) noTilt(); });
     const el = document.documentElement; if (wide || document.fullscreenElement || !el.requestFullscreen) { if (document.fullscreenElement) hold(); return; }
     wide = true; try { el.requestFullscreen({ navigationUI: 'hide' }).then(hold, () => {}); } catch { /* not allowed here */ }
   }
-  const hold = () => { if (view.ride) try { screen.orientation.lock('landscape').catch(() => {}); } catch { /* not supported */ } };
-  root.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'mute' || a === 'tSteer' || a === 'tGas') return; setTimeout(() => { if (view.ride && state.phase !== 'paused') widen(); }, 0); }); // after the button has done its work
+  const hold = () => { if (document.fullscreenElement) try { screen.orientation.lock('landscape').catch(() => {}); } catch { /* not supported */ } };
+  root.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'mute' || a === 'tSteer' || a === 'tGas') return; setTimeout(widen, 0); }); // after the button has done its work
   E.touch.addEventListener('pointerup', widen); // a guest did not press Ride: the host did
 
-  let turnT = 0, kx = 0;
+  let turnT = 0, kx = 0, lay = false;
   return {
-    update(dt) {
+    update() {
       const riding = state.phase === 'ride';
       if (autoGas()) { if (riding) input.throttle = input.brake ? 0 : 1; else if (!keysUsed) input.throttle = 0; }
       if (steer === 'tilt' && tiltOn) {
         const now = performance.now(); if (now - tiltAt > 1500 && now - asked > 2500 && riding) return noTilt(); // nothing comes
         lean(curve(tiltV, TDEAD, TILT)); const x = Math.round(clamp(tiltV / TILT, -1, 1) * 54); if (x !== kx) { kx = x; dot.style.transform = `translateX(${x}px)`; }
       }
-      if (turnT > 0) { turnT -= dt; if (!view.rot) turnT = 0; turn.classList.toggle('on', turnT > 0); }
+      if (view.rot !== lay) { lay = view.rot; if (lay && window.__ready) { turn.classList.add('on'); clearTimeout(turnT); turnT = setTimeout(() => turn.classList.remove('on'), 2200); } else if (lay) lay = false; else turn.classList.remove('on'); }
     },
     event(n) {
-      if (n === 'start') { if (view.rot) { turnT = 2.4; turn.classList.add('on'); } hold(); }
-      if (n === 'menu' || n === 'garage') { wide = false; try { screen.orientation.unlock(); } catch { /* not supported */ } }
+      if (n === 'start') { wide = false; hold(); }
       if (n === 'pause' || n === 'menu' || n === 'crash' || n === 'finish') release();
     },
     get steer() { return steer; }, get gas() { return gas; }, get tiltV() { return tiltV; }, set,

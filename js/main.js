@@ -20,7 +20,7 @@ const AUTO = Q.has('auto');
 const canvas = document.getElementById('gl');
 /* phones and tablets: touch controls (touch.js), landscape while riding, their own picture settings. ?touch=1 to try it on a laptop */
 const mobile = Q.has('touch') || (navigator.maxTouchPoints > 0 && (matchMedia('(pointer:coarse)').matches || (matchMedia('(any-pointer:coarse)').matches && Math.min(screen.width, screen.height) <= 540)));
-// the picture's own size. rot: the phone is held upright while riding, so the picture lies on its side in the page and the rider turns the phone
+// the picture's own size. rot: the page is upright, so the picture lies on its side in it and the rider turns the phone
 const view = { w: innerWidth, h: innerHeight, rot: false, ride: false };
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -102,7 +102,7 @@ export function start({ mode = 'race', theme = state.theme, net = false, late = 
   } else if (live()) ctx.net.exit();
   Object.assign(state, { mode, s: s0, x: x0, xv: 0, speed: 0, gear: 1, rpm: 1300, lean: 0, wheelie: 0, steer: 0, score: 0, combo: 1, nearMiss: 0, dist: 0, raceTime: 0, topSpeed: 0, position: place, racers: field });
   if (theme !== state.theme) setTheme(theme);
-  state.phase = 'countdown'; resize(); countdown = net ? Math.max(.01, -ctx.net.T()) : view.rot ? 4.9 : 3.2; /* time to turn the phone */ invuln = net ? 4 : 2; crashT = 0; each('reset', state); each('event', 'start');
+  state.phase = 'countdown'; resize(); countdown = net ? Math.max(.01, -ctx.net.T()) : 3.2; invuln = net ? 4 : 2; crashT = 0; each('reset', state); each('event', 'start');
   if (net && late && s0 > START_S) { state.speed = 25; state.gear = 2; }
 }
 // choose a bike: modules repaint themselves in setBike(spec), without new shader programs
@@ -245,8 +245,11 @@ function pose(dt) {
 /* ---------- resolution: adaptive for fanless MacBook Air ---------- */
 const MAX_SCALE = Math.min(devicePixelRatio, mobile ? clamp(Math.sqrt(1.9e6 / (innerWidth * innerHeight)), 1.25, 2) : 1.5), FLOOR = Math.min(devicePixelRatio, mobile ? 1.25 : 1.15); // never softer than this, however busy the machine is
  let scale = MAX_SCALE, ceil = MAX_SCALE, slow = 0, fast = 0;
+// phones: everything in landscape. Only the two forms with a text field stay upright, because the phone's keyboard does
+const lying = (W, H) => mobile && H > W && !(state.phase === 'menu' && ['join', 'create'].includes(M.ui?.screen));
+view.sync = () => { if (lying(innerWidth, innerHeight) !== view.rot) resize(); };
 function resize() {
-  const W = innerWidth, H = innerHeight; view.ride = state.phase !== 'menu' && state.phase !== 'garage'; view.rot = mobile && H > W && view.ride; view.w = view.rot ? H : W; view.h = view.rot ? W : H; const { w, h } = view;
+  const W = innerWidth, H = innerHeight; view.ride = state.phase !== 'menu' && state.phase !== 'garage'; view.rot = lying(W, H); view.w = view.rot ? H : W; view.h = view.rot ? W : H; const { w, h } = view;
   const d = document.documentElement; if (d.classList.contains('rot') !== view.rot) d.classList.toggle('rot', view.rot); if (view.rot) { d.style.setProperty('--vw', w + 'px'); d.style.setProperty('--vh', h + 'px'); }
   renderer.setPixelRatio(scale); renderer.setSize(w, h, false); camera.aspect = w / h; M.post?.setSize?.(w, h, scale);
 }
@@ -255,6 +258,7 @@ let acc = 0, frames = 0; state.fps = 60;
 function adapt(raw) {
   acc += raw; if (++frames < 45) return; const ms = acc / frames * 1000; acc = 0; frames = 0; state.fps = 1000 / ms; if (AUTO || document.hidden) return;
   // changing resolution costs a hitch, so only react to sustained load, and climb back only while nobody is riding
+  if (state.hz === 30 && ms < 24) state.hz = 60; // low power mode was switched off, or the start was just busy
   const step = 1000 / (state.hz || 60); if (ms > step * 1.23) { fast = 0; if (++slow >= 5 && scale > FLOOR) { ceil = Math.max(FLOOR, scale * .97); scale = Math.max(FLOOR, scale * .92); slow = 0; resize(); } }
   else { slow = 0; if (ms < step * 1.044) fast++; if (fast > 8 && state.phase !== 'ride' && scale < ceil - .01) { scale = Math.min(ceil, scale * 1.12); fast = 0; resize(); } }
 }
@@ -298,7 +302,7 @@ if (!AUTO) { // visit the city and the first tunnel once so their shaders are re
   // pick the resolution now, behind the boot screen, from real GPU timings, so it does not have to change during a ride
   const gl = renderer.getContext(), px = new Uint8Array(4), cost = () => { const a = []; for (let i = 0; i < 9; i++) { const t0 = performance.now(); tick(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); a.push(performance.now() - t0); } return a.slice(2).sort((x, y) => x - y)[mobile ? 1 : 3]; };
   if (mobile) { // sharpness first, then reflections, then contact shading. The menu may be upright: the number of pixels is the same
-    window.__game.noRender = true; const hz = await new Promise(ok => { const a = []; let p = 0; const f = t => { if (p) a.push(t - p); p = t; if (a.length < 14) requestAnimationFrame(f); else ok(1000 / a.sort((x, y) => x - y)[7]); }; requestAnimationFrame(f); setTimeout(() => ok(60), 900); }); window.__game.noRender = false;
+    window.__game.noRender = true; const hz = await new Promise(ok => { const a = []; let p = 0; const f = t => { if (p) a.push(t - p); p = t; if (a.length < 14) requestAnimationFrame(f); else ok(1000 / a.sort((x, y) => x - y)[2]); }; requestAnimationFrame(f); setTimeout(() => ok(60), 900); }); window.__game.noRender = false;
     state.hz = hz < 45 ? 30 : 60; const budget = state.hz === 30 ? 27 : 13.5;
     const use = (s, l) => { scale = ceil = Math.min(MAX_SCALE, s); M.post?.setLevel?.(l); resize(); }; let first = 0, c = 0;
     for (const [s, l] of [[2, 3], [1.75, 3], [1.5, 3], [1.5, 2], [1.35, 2], [1.35, 1], [1.25, 1], [1.25, 0]]) { if (s > MAX_SCALE + .2) continue; use(s, l); c = cost(); first ||= c; if (c < budget) break; }
