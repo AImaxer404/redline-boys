@@ -99,9 +99,65 @@ function hex(c, m, S, w, h, lip) {
 }
 const PAT = { scales, fox, royal, hex };
 
+/* ---- special cockpits (naked, retro, stealth): their own tank from above, a row of plain swatches, and a strip of art for loose parts ---- */
+const SWATCH = [['#ffffff', [.9, .24, 0]], ['#ffffff', [.12, .52, .15]], ['#ffffff', [.35, .13, 1]], ['#ffffff', [0, .72, 0]]];
+function sheet(c, m, S, tank, strip) { // tank(c): the whole upper sheet. strip(c): 1024 x 232, origin at its top left corner
+  const G = S.col, F = FIN[S.finish] || FIN.gloss; c.save(); c.beginPath(); c.rect(0, 0, LW, 1156); c.clip(); tank(); c.restore();
+  [...SWATCH, [css(G.base), S.pattern === 'retro' ? [1, .30, .35] : F], [css(G.second), GLOSS], [css(G.accent), [.9, .3, .5]], ['#08090a', [1, .12, 0]]].forEach(([col, o], i) => { c.fillStyle = K(m, col, o); c.fillRect(i * 128, 1156, 128, 136); });
+  c.save(); c.beginPath(); c.rect(0, 1292, LW, 244); c.clip(); c.translate(0, 1300); strip(); c.restore();
+}
+const poly = (c, P, close = true) => { c.beginPath(); for (const [x, y] of P) c.lineTo(x, y); if (close) c.closePath(); };
+const mirror = (c, f) => { for (const s of [1, -1]) { c.save(); if (s < 0) { c.translate(LW, 0); c.scale(-1, 1); } f(s); c.restore(); } };
+const SPECIAL = {
+  slash(c, m, S) { // raw grey, torn by black and orange cuts that run from the spine to the knees
+    const G = S.col, RAW = [.15, .44, .55], BK = K(m, css(G.second), [.9, .36, .1]), OR = K(m, css(G.accent), [.95, .30, .15]), GR = K(m, mix(G.base, 0xffffff, .16), RAW), LT = K(m, mix(G.base, 0xffffff, .5), RAW);
+    const brushed = (w, h) => { c.fillStyle = GR; c.fillRect(0, 0, w, h); if (m === 2) return; const R = rng(12); c.lineWidth = 1; for (let i = 0; i < 1500; i++) { c.strokeStyle = m ? `rgba(40,${80 + R() * 90 | 0},215,.35)` : `rgba(${R() > .5 ? '255,255,255' : '10,12,16'},.07)`; const x = R() * w, y = R() * h, l = 40 + R() * 180; c.beginPath(); c.moveTo(x, y); c.lineTo(x + l * .35, y + l); c.stroke(); } };
+    sheet(c, m, S, () => { brushed(LW, 1156);
+      mirror(c, () => { // one side; every cut leans the same way as the others
+        const cut = (y, h, x0, x1, col, k = .62) => { poly(c, [[x0, y + (x0 - 512) * -k], [x1, y + (x1 - 512) * -k], [x1, y + h * 1.25 + (x1 - 512) * -k], [x0 - 14, y + h * .55 + (x0 - 512) * -k]]); c.fillStyle = col; c.fill(); };
+        cut(420, 150, 655, 1100, BK); cut(446, 34, 690, 1100, OR); cut(585, 22, 668, 1100, BK); cut(640, 210, 700, 1100, BK); cut(664, 60, 742, 1100, OR); cut(742, 12, 760, 1100, LT); cut(900, 26, 700, 1100, OR); cut(950, 170, 690, 1100, BK); });
+      // black spine, orange keyline
+      const sp = d => poly(c, [[512 - 118 - d, -10], [512 + 118 + d, -10], [512 + 104 + d, 300], [512 + 128 + d, 380], [512 + 116 + d, 700], [512 + 60 + d, 1160], [512 - 60 - d, 1160], [512 - 116 - d, 700], [512 - 128 - d, 380], [512 - 104 - d, 300]]);
+      sp(13); c.fillStyle = OR; c.fill(); sp(5); c.fillStyle = BK; c.fill(); if (m < 2) { c.save(); sp(5); c.clip(); c.lineWidth = 3; c.strokeStyle = K(m, '#1d1f23', [.2, .7, .1]); for (let y = -300; y < 1300; y += 14) { c.beginPath(); c.moveTo(360, y); c.lineTo(664, y + 190); c.stroke(); } c.restore(); }
+      const [a] = S.name.split(' '); c.save(); c.translate(512, 296); c.transform(1, 0, -.22, 1, 0, 0); c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = K(m, '#f3f4f5', [.9, .4, 0]); c.font = 'italic 900 58px "Helvetica Neue",Arial,sans-serif'; c.letterSpacing = '3px'; c.fillText(a, 0, 0); c.restore();
+      c.save(); c.translate(512, 408); c.transform(1, 0, -.22, 1, 0, 0); c.textAlign = 'center'; c.fillStyle = OR; c.font = 'italic 900 112px "Helvetica Neue",Arial,sans-serif'; c.fillText(S.num, 0, 0); c.restore();
+    }, () => { brushed(LW, 236); // left half: headlight shell (x across, y front to rear); right half: tank shrouds
+      c.save(); c.beginPath(); c.rect(0, 0, 512, 236); c.clip(); c.fillStyle = BK; poly(c, [[196, -10], [316, -10], [340, 240], [172, 240]]); c.fill(); c.fillStyle = OR; for (const s of [-1, 1]) { poly(c, [[256 + s * 66, -10], [256 + s * 78, -10], [256 + s * 102, 240], [256 + s * 88, 240]]); c.fill(); } c.restore();
+      c.save(); c.beginPath(); c.rect(530, 0, 494, 236); c.clip(); c.fillStyle = BK; poly(c, [[600, -10], [720, -10], [640, 240], [520, 240]]); c.fill(); c.fillStyle = OR; poly(c, [[740, -10], [778, -10], [698, 240], [660, 240]]); c.fill(); c.fillStyle = BK; poly(c, [[930, -10], [1030, -10], [1030, 240], [850, 240]]); c.fill(); c.restore();
+    });
+  },
+  retro(c, m, S) { // deep green, cream lines with brass pins, a round number badge, leather for the strap
+    const G = S.col, GN = [1, .30, .35], CR = K(m, css(G.second), [1, .42, 0]), AU = K(m, css(G.accent), [.9, .24, 1]);
+    sheet(c, m, S, () => {
+      if (m) c.fillStyle = K(m, '', GN); else { const g = c.createLinearGradient(0, 0, LW, 0); [[0, .55], [.2, .85], [.5, 1.35], [.8, .85], [1, .55]].forEach(([p, k]) => g.addColorStop(p, css(G.base, k))); c.fillStyle = g; } c.fillRect(0, 0, LW, 1156);
+      mirror(c, () => { const L = (x0, x1, x2, w, col) => { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); c.moveTo(512 + x0, -10); c.bezierCurveTo(512 + x0 + 6, 220, 512 + x1, 420, 512 + x1, 620); c.bezierCurveTo(512 + x1, 860, 512 + x2, 1000, 512 + x2, 1170); c.stroke(); };
+        L(96, 112, 70, 34, CR); L(121, 137, 95, 5, AU); L(71, 87, 45, 5, AU); L(330, 372, 214, 7, CR); });
+      // round badge on the right, maker's script on the left
+      const bx = 512 + 236, by = 306; for (const [r, col] of [[66, AU], [60, K(m, '#0a0d0b', [1, .3, 0])], [55, CR]]) { c.fillStyle = col; c.beginPath(); c.arc(bx, by, r, 0, 7); c.fill(); } c.fillStyle = K(m, css(G.base, .8), GN); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 70px Georgia,"Times New Roman",serif'; c.fillText(S.num, bx, by + 5);
+      const w = S.name.split(' ')[0]; c.save(); c.translate(512 - 236, 300); c.rotate(-.05); c.fillStyle = AU; let f = 46; do c.font = `italic 700 ${f--}px Georgia,"Times New Roman",serif`; while (c.measureText(w).width > 200); c.fillText(w[0] + w.slice(1).toLowerCase(), 0, 0); c.lineWidth = 3; c.strokeStyle = AU; c.beginPath(); c.moveTo(-76, 28); c.quadraticCurveTo(0, 40, 84, 22); c.stroke(); c.restore();
+    }, () => { const TAN = [0, .62, 0]; c.fillStyle = K(m, '#a4632c', TAN); c.fillRect(0, -10, LW, 256); const R = rng(8); // along the strap; stitches near both edges
+      if (m < 2) for (let i = 0; i < 2600; i++) { const x = R() * LW, y = R() * 236, q = 1 + R() * 5; c.fillStyle = m ? `rgba(0,${R() > .5 ? 190 : 120},0,.25)` : R() > .55 ? 'rgba(214,150,92,.16)' : 'rgba(62,28,8,.15)'; c.fillRect(x, y, q * 1.6, q); }
+      if (m === 0) for (const [y0, y1] of [[-8, 26], [244, 210]]) { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(52,22,6,.85)'); g.addColorStop(1, 'rgba(52,22,6,0)'); c.fillStyle = g; c.fillRect(0, min2(y0, y1), LW, 36); }
+      c.fillStyle = K(m, '#f3e2bd', TAN); for (let x = 3; x < LW; x += 13) for (const y of [36, 194]) c.fillRect(x, y, 8, 7); c.fillStyle = K(m, '#1c0d05', TAN); for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(320 + i * 44, 115, 9, 0, 7); c.fill(); }
+    });
+  },
+  stealth(c, m, S) { // satin black, panels told apart by a breath of tone, hairlines of light
+    const G = S.col, F = FIN.matte, R = rng(17), VI = (k, a = 1) => K(m, css(G.accent, .5 * a), [.9, .3, .3], css(G.glow, k));
+    sheet(c, m, S, () => { c.fillStyle = K(m, css(G.base), F); c.fillRect(0, 0, LW, 1156);
+      mirror(c, () => { const P = [[[512, 0], [600, 0], [650, 330], [512, 380]], [[650, 330], [600, 0], [860, 60], [780, 420]], [[860, 60], [1024, 0], [1024, 520], [780, 420]], [[512, 380], [650, 330], [690, 760], [512, 860]], [[650, 330], [780, 420], [880, 820], [690, 760]], [[780, 420], [1024, 520], [1024, 1156], [880, 820]], [[512, 860], [690, 760], [640, 1156], [512, 1156]]];
+        for (const q of P) { const k = R(), n = R(); poly(c, q); c.fillStyle = K(m, mix(G.base, G.second, k, .8 + n * 1.0), [.10, .40 + k * .2, .15 + n * .4]); c.fill(); }
+        c.lineJoin = 'miter'; c.lineWidth = 4; c.strokeStyle = K(m, '#040406', SATIN); for (const q of P) { poly(c, q); c.stroke(); }
+        c.lineWidth = 5; c.strokeStyle = VI(1); poly(c, [[634, 190], [650, 330], [780, 420], [880, 820]], false); c.stroke(); c.lineWidth = 3; c.strokeStyle = VI(.45, .8); poly(c, [[690, 760], [640, 1156]], false); c.stroke(); });
+      c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.font = '700 34px "Helvetica Neue",Arial,sans-serif'; c.letterSpacing = '12px'; c.fillStyle = K(m, '#8d90a0', [.6, .4, .2]); c.fillText(S.name.split(' ')[0], 518, 300); c.letterSpacing = '0px';
+    }, () => { c.fillStyle = K(m, css(G.base), F); c.fillRect(0, -10, LW, 256); });
+  },
+};
+const min2 = (a, b) => a < b ? a : b;
+
 export function paintLivery(c, m, S, env) {
   const G = S.col, F = FIN[S.finish] || FIN.gloss, ink = S.pattern === 'hex' ? '#06223f' : '#050507', BLACK = K(m, ink, [.9, .40, .1]), WHITE = K(m, '#f2f5f7', [.9, .45, 0]), ACC = K(m, css(G.accent), S.finish === 'chrome' ? FIN.chrome : [.9, .35, .2], G.glow ? css(G.glow, .75) : '');
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.fillStyle = K(m, css(G.base), F, '#000'); c.fillRect(0, 0, LW, LH); if (m === 2) c.scale(.5, .5);
+  if (SPECIAL[S.pattern]) return SPECIAL[S.pattern](c, m, S, env);
   if (S.pattern === 'lava') lava(c, m, S, env); else { const f = PAT[S.pattern] || PAT.royal;
     c.save(); c.beginPath(); c.rect(0, 0, LW, 1153); c.clip(); f(c, m, S, LW, 1153, false, env); c.restore();
     c.save(); c.beginPath(); c.rect(0, 1156, LW, 380); c.clip(); c.translate(0, 1156); c.scale(1, .36); f(c, m, S, LW, 1056, true, env); c.restore(); }

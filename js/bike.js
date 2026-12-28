@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { clamp, damp, lerp, smooth, rng, canvasTex } from './util.js';
 import { paintLivery } from './livery.js';
+import { FACE } from './dash.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const { sin, cos, abs, max, min, sqrt, exp, sign, PI, pow, hypot } = Math;
@@ -69,12 +70,12 @@ const tint = (g, c) => { const n = g.attributes.position.count, a = new Float32A
 const bolt = (r = .005, h = .004) => lathe([[r, 0], [r, h * .8], [r * .86, h], [r * .5, h], [r * .5, h * .35], [0.0001, h * .3]], 12);
 
 /* ---------- baked ambient occlusion: voxelise the cockpit, march a few rays per vertex ---------- */
-function bakeAO(list) {
+function bakeAO(list, near = []) { // near: [geometry, index count] that also cast shade but are finished themselves
   const S = .0075, ox = -.56, oy = .55, oz = -1.05, nx = 150, ny = 98, nz = 190, grid = new Uint8Array(nx * ny * nz);
   const put = (x, y, z) => { const i = (x - ox) / S | 0, j = (y - oy) / S | 0, k = (z - oz) / S | 0; if (i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz) grid[(k * ny + j) * nx + i] = 1; };
-  for (const g of list) {
+  for (const [g, n] of [...list.map(g => [g, g.index.count]), ...near]) {
     const p = g.attributes.position.array, id = g.index.array;
-    for (let t = 0; t < id.length; t += 3) {
+    for (let t = 0; t < n; t += 3) {
       const a = id[t] * 3, b = id[t + 1] * 3, c = id[t + 2] * 3, e = max(abs(p[a] - p[b]) + abs(p[a + 1] - p[b + 1]) + abs(p[a + 2] - p[b + 2]), abs(p[a] - p[c]) + abs(p[a + 1] - p[c + 1]) + abs(p[a + 2] - p[c + 2]));
       const n = min(24, Math.ceil(e / S)); put(p[a], p[a + 1], p[a + 2]);
       for (let i = 0; i <= n && n > 1; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n, w = 1 - u - v; put(p[a] * w + p[b] * u + p[c] * v, p[a + 1] * w + p[b + 1] * u + p[c + 1] * v, p[a + 2] * w + p[b + 2] * u + p[c + 2] * v); }
@@ -248,7 +249,8 @@ vec3 street(vec3 sky, vec3 w, float rough){
   const SILVER = 0xc9cdd2, STEEL = 0x8d9298, ANOD = 0xd00a16, DKM = 0x2a2c30, GOLD = 0xe09a22, BLK = 0x1d1f22;
   const tintBy = (g, f) => { tint(g, 0); const p = g.attributes.position.array, c = g.attributes.color.array, k = new THREE.Color(); for (let i = 0; i < c.length; i += 3) { k.set(f(p[i], p[i + 1], p[i + 2])); c[i] = k.r; c[i + 1] = k.g; c[i + 2] = k.b; } return g; };
   const uvBy = (g, k, l) => { const u = g.attributes.uv.array; for (let i = 0; i < u.length; i += 2) { u[i] *= k; u[i + 1] *= l; } g.userData.uv = true; return g; };
-  const Bk = {}, St = {}; const add = (o, m, ...g) => (o[m] ||= []).push(...g);
+  // Who keeps a part: 0 every bike, 1 and 2 some of the special cockpits, 9 only the race cockpit. Merged meshes are sorted by it, so a special cockpit just draws a shorter range.
+  let own = 9; const Bk = {}, St = {}; const add = (o, m, ...g) => { for (const x of g) x.userData.own = own; (o[m] ||= []).push(...g); };
 
   /* ===== tank, seat, frame ===== */
   add(Bk, 'paint', surf(88, 56, tankP, { flip: true, uv: (u, v, o) => tankUV(o) }));
@@ -265,10 +267,10 @@ vec3 street(vec3 sky, vec3 w, float rough){
     add(Bk, 'metal', tint(Q(rbox(.0150, .0052, .044, .0022, 3).translate(0, .0118, .002)), SILVER), tint(Q(rbox(.0156, .0050, .0125, .0020, 3).translate(0, .0124, .0245)), ANOD), tint(Q(lathe([[.0052, .012], [.0052, .0152], [.0040, .0160], [.0001, .0160]], 20).translate(0, 0, -.016)), GOLD));
     for (let i = 0; i < 6; i++) { const a = (i + .5) / 6 * 2 * PI; add(Bk, 'metal', tint(orient(bolt(.0032, .0024), c.clone().add(V(.0390 * cos(a), .0044, .0390 * sin(a))), up), GOLD)); }
   }
-  add(Bk, 'plastic', surf(16, 8, (u, v, o) => { const z = lerp(.16, .62, v), w = lerp(.075, .15, smooth(0, .5, v)), a = (u * 2 - 1) * 1.75; o.set(w * sign(sin(a)) * pow(abs(sin(a)), .7), lerp(.845, .87, v) - .02 * sin(v * PI) - .09 * (1 - sign(cos(a)) * pow(abs(cos(a)), .6)), z); }, { flip: true })); // seat
+  own = 0; add(Bk, 'plastic', surf(16, 8, (u, v, o) => { const z = lerp(.16, .62, v), w = lerp(.075, .15, smooth(0, .5, v)), a = (u * 2 - 1) * 1.75; o.set(w * sign(sin(a)) * pow(abs(sin(a)), .7), lerp(.845, .87, v) - .02 * sin(v * PI) - .09 * (1 - sign(cos(a)) * pow(abs(cos(a)), .6)), z); }, { flip: true })); // seat
   // twin-spar frame, headstock, steering damper-ish cross piece
   for (const s of [-1, 1]) {
-    add(Bk, 'alloy', sweep([V(s * .03, .865, -.405), V(s * .088, .855, -.385), V(s * .152, .835, -.31), V(s * .19, .80, -.19), V(s * .2, .74, -.03), V(s * .17, .67, .14)], t => [lerp(.034, .024, t), lerp(.045, .05, t), 5], { seg: 22, rad: 18, round: .02 }));
+    own = 1; add(Bk, 'alloy', sweep([V(s * .03, .865, -.405), V(s * .088, .855, -.385), V(s * .152, .835, -.31), V(s * .19, .80, -.19), V(s * .2, .74, -.03), V(s * .17, .67, .14)], t => [lerp(.034, .024, t), lerp(.045, .05, t), 5], { seg: 22, rad: 18, round: .02 })); own = 9;
     // satin side cover between frame and fairing, with a sculpted groove
     const A = [[0, .205, .955, -.50], [.3, .262, .885, -.38], [.62, .296, .795, -.23], [1, .30, .67, .04]], B = [[0, .152, .915, -.455], [.3, .160, .890, -.335], [.62, .196, .86, -.2], [1, .21, .77, .06]];
     add(Bk, 'carbon', surf(22, 24, (u, v, o) => { const k = u, b = .02 * sin(PI * pow(k, .8)), g = .006 * exp(-(((k - .36 - .1 * v) / .035) ** 2)) * smooth(.05, .2, v) * smooth(1, .9, v), d = u > .9 ? (u - .9) * .6 : 0, d2 = u < .08 ? (.08 - u) * .7 : 0; o.set(s * (key(B, v, 1) + (key(A, v, 1) - key(B, v, 1)) * k), key(B, v, 2) + (key(A, v, 2) - key(B, v, 2)) * k + b - g - d - d2, key(B, v, 3) + (key(A, v, 3) - key(B, v, 3)) * k); }, { flip: s > 0, uv: (u, v) => [u * 1.35, v * 7.4] }));
@@ -276,17 +278,17 @@ vec3 street(vec3 sky, vec3 w, float rough){
     for (const [v, k] of [[.16, .72], [.72, .7]]) { const p = V(s * lerp(key(B, v, 1), key(A, v, 1), k - .12), lerp(key(B, v, 2), key(A, v, 2), k - .12) + .0155, lerp(key(B, v, 3), key(A, v, 3), k)); add(Bk, 'metal', tint(orient(bolt(.0055, .0035), p, V(s * .45, .85, 0)), SILVER)); }
   }
   // satin cover between headstock and tank lip
-  add(Bk, 'plastic', surf(24, 12, (u, v, o) => { const x = (u * 2 - 1), z = lerp(-.352, -.255, v) + .05 * x * x; o.set(x * lerp(.095, .135, v), .918 + .018 * v - .05 * pow(abs(x), 3) - .02 * pow(1 - v, 3) - .003 * exp(-(((v - .45) / .06) ** 2)), z); }, { flip: true }));
+  own = 0; add(Bk, 'plastic', surf(24, 12, (u, v, o) => { const x = (u * 2 - 1), z = lerp(-.352, -.255, v) + .05 * x * x; o.set(x * lerp(.095, .135, v), .918 + .018 * v - .05 * pow(abs(x), 3) - .02 * pow(1 - v, 3) - .003 * exp(-(((v - .45) / .06) ** 2)), z); }, { flip: true }));
   add(Bk, 'alloy', orient(lathe([[.040, -.12], [.040, -.012], [.0385, -.008], [.034, -.008]], 32), V(0, .945, -.392), V(0, .978, .21)));
 
-  { // rotary-valve steering damper tucked behind the stem
+  own = 1; { // rotary-valve steering damper tucked behind the stem
     const p = V(.004, .9545, -.3265), d = V(1, 0, 0), D = (P, n, c, m) => add(Bk, 'metal', tint(orient(lathe(P, n, m), p, d), c));
     D([[.0001, -.062], [.0088, -.062], [.0104, -.060], [.0104, -.050], [.0096, -.049]], 24, GOLD); D([[.0096, -.049], [.0096, .036]], 24, 0x1a1b1e); D([[.0098, -.012], [.0098, .010]], 24, ANOD); D([[.0096, .036], [.0106, .037], [.0106, .046], [.0090, .048], [.0045, .048]], 24, GOLD); D([[.0040, .046], [.0040, .080]], 14, 0xe4e7ea); D([[.0001, .078], [.0072, .078], [.0072, .088], [.0001, .088]], 14, BLK);
     D([[.0102, -.070], [.0112, -.069], [.0112, -.0635], [.0100, -.0625]], 40, SILVER, (t, r) => r > .0105 ? r - .0007 * smooth(0, .4, cos(t * 18)) : r);
   }
 
   /* ===== inner tub: closes everything under the bars ===== */
-  add(Bk, 'carbon', surf(28, 28, (u, v, o) => { const z = lerp(-.965, .15, v), x = u * 2 - 1, w = key(EDGE, z, 1) - .004, ye = key(EDGE, z, 2) - .006, yb = key(TUBY, z, 1); o.set(x * w, yb + (ye - yb) * pow(abs(x), lerp(3, 4.5, smooth(-.7, -.45, z))), z); }, { flip: true }));
+  own = 9; add(Bk, 'carbon', surf(28, 28, (u, v, o) => { const z = lerp(-.965, .15, v), x = u * 2 - 1, w = key(EDGE, z, 1) - .004, ye = key(EDGE, z, 2) - .006, yb = key(TUBY, z, 1); o.set(x * w, yb + (ye - yb) * pow(abs(x), lerp(3, 4.5, smooth(-.7, -.45, z))), z); }, { flip: true }));
 
   /* ===== red fairing shoulders and flanks ===== */
   const PROF = [[0, -.013, -.012], [.1, -.009, -.002], [.2, 0, .0025], [.32, .010, 0], [.45, .019, -.012], [.6, .027, -.045], [.8, .032, -.14], [1, .0, -.34]];
@@ -390,7 +392,21 @@ vec3 street(vec3 sky, vec3 w, float rough){
   };
   const CW = 1024, CH = 640, cpx = x => (x + .155) / .31 * CW, cpz = z => (z + .148) / .19375 * CH, clampUV = o => [cpx(o.x) / CW, 1 - cpz(o.z) / CH];
   let SPEC = ctx.bikes.BIKES[0]; const STOCK = { body: '#3b3e43', cut: '#e8ecf0', plate: '#9c0a12', of: '#e2a23a' }; let SKIN = STOCK;
+  // the other cockpits' clamps on the same sheet: a brushed base, pockets, edge lines, engraving
+  const CLAMP = {
+    naked(c, T) { T.base('#8f959b', '.34'); c.fillStyle = T.K('#26282c', 'rgb(0,150,120)', '#5c5c5c'); for (const sx of [-1, 1]) { T.pocket([[.030, -.060], [.050, -.066], [.066, -.046], [.058, -.030]], sx, '#26282c'); T.pocket([[.036, -.014], [.052, -.022], [.066, -.010], [.048, .004]], sx, '#26282c'); }
+      T.lines([[-.070, -.026], [-.028, .030], [.028, .030], [.070, -.026]], T.K(T.hex(SPEC.col.anod), 'rgb(0,80,230)', '#707070'), 1.5, false); T.ring(.0300, .9); T.ring(.0325, .4);
+      c.fillStyle = T.K('#2b2d31', 'rgb(0,120,150)', '#808080'); c.fillRect(0, 526, 340, 114); c.textAlign = 'center'; c.textBaseline = 'middle'; c.letterSpacing = '4px'; c.font = 'italic 900 66px "Helvetica Neue",Arial,sans-serif'; c.fillStyle = T.K('#f2f4f6', 'rgb(0,90,120)', '#5a5a5a'); const [a, b] = SPEC.name.split(' '), w = c.measureText(a + ' ').width, z = c.measureText(b).width; c.textAlign = 'left'; const k = min(1, 290 / (w + z)); c.save(); c.translate(170 - (w + z) / 2 * k, 584); c.scale(k, 1); c.fillText(a, 0, 0); c.fillStyle = T.K(T.hex(SPEC.col.accent), 'rgb(0,90,160)', '#5a5a5a'); c.fillText(b, w, 0); c.restore(); c.letterSpacing = '0px'; },
+    retro(c, T) { T.base('#c4c7ca', '.30', 2600); for (const sx of [-1, 1]) { c.fillStyle = T.K('#17191b', 'rgb(0,170,60)', '#4a4a4a'); c.beginPath(); c.arc(cpx(sx * .056), cpz(-.030), 34, 0, 7); c.fill(); c.lineWidth = 6; c.strokeStyle = T.K('#c9964a', 'rgb(0,70,250)', '#9a9a9a'); c.stroke(); }
+      T.ring(.0345, 1.1, T.K('#c9964a', 'rgb(0,70,250)', '#8c8c8c')); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = T.K('#1c1a16', 'rgb(0,170,60)', '#4c4c4c'); c.font = 'italic 700 34px Georgia,"Times New Roman",serif'; c.letterSpacing = '3px'; c.fillText(SPEC.name.split(' ')[0].replace(/(.)(.*)/, (q, a, b) => a + b.toLowerCase()), cpx(0), cpz(-.0545)); c.letterSpacing = '0px'; },
+    stealth(c, T) { T.base('#1b1d22', '.62', 500, 120); const V1 = T.K(T.hex(SPEC.col.accent), 'rgb(0,80,120)', '#808080'), D = '#101216'; for (const sx of [-1, 1]) { T.pocket([[.036, -.086], [.060, -.066], [.058, -.040], [.040, -.052]], sx, D, '#3a3d46'); T.pocket([[.036, -.014], [.066, -.022], [.052, .000]], sx, D, '#3a3d46'); T.lines([[sx * .144, -.040], [sx * .120, -.0755], [sx * .063, -.0685], [sx * .034, -.092], [0, -.1035]], V1, .55, false); }
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = T.K('#8f93a3', 'rgb(0,110,120)', '#6a6a6a'); c.font = '700 26px "Helvetica Neue",Arial,sans-serif'; c.letterSpacing = '9px'; c.fillText(SPEC.name, cpx(.002), cpz(-.0545)); c.letterSpacing = '0px'; T.ring(.0275, .5, V1); },
+  };
   const clampPaint = (c, md) => { // md 0 colour, 1 ORM, 2 height
+    if (CLAMP[SPEC.cockpit]) { const K = (a, b, h) => [a, b, h][md], MM = CW / 310, path = (P, sx = 1, close = true) => { c.beginPath(); for (const [x, z] of P) c.lineTo(cpx(x * sx), cpz(z)); if (close) c.closePath(); }, hex = h => '#' + h.toString(16).padStart(6, '0'); c.lineJoin = 'round';
+      const cut = K('#eef1f3', 'rgb(0,60,255)', '#808080');
+      CLAMP[SPEC.cockpit](c, { K, hex, base(col, ro, n = 1500, me = 255) { c.fillStyle = K(col, `rgb(0,${ro * 255 | 0},${me})`, '#808080'); c.fillRect(0, 0, CW, CH); if (md < 2) { const R = rng(31); c.lineWidth = .8; for (let i = 0; i < n; i++) { c.strokeStyle = md ? `rgba(0,${40 + R() * 140 | 0},${me},.25)` : `rgba(${R() > .5 ? '255,255,255' : '0,0,0'},.07)`; const x = R() * CW, y = R() * CH; c.beginPath(); c.moveTo(x - 60, y); c.lineTo(x + 60 + R() * 60, y); c.stroke(); } } },
+        pocket(P, sx, col, edge = cut) { path(P, sx); c.fillStyle = K(col, 'rgb(0,165,90)', '#3c3c3c'); c.fill(); c.lineWidth = 1.1 * MM; c.strokeStyle = K(edge, 'rgb(0,72,255)', '#707070'); c.stroke(); }, lines(P, col, w, close) { path(P, 1, close); c.lineWidth = w * MM; c.strokeStyle = col; c.stroke(); }, ring(r, w, col = cut) { c.beginPath(); c.arc(cpx(0), cpz(0), r * 1000 * MM, 0, 7); c.lineWidth = w * MM; c.strokeStyle = col; c.stroke(); } }); return; }
     const K = (a, b, h) => [a, b, h][md], MM = CW / 310, BODY = K(SKIN.body, 'rgb(0,132,150)', '#808080'), CUT = K(SKIN.cut, 'rgb(0,72,255)', '#808080'), DARK = K('#15161a', 'rgb(0,165,90)', '#3c3c3c'), INK = K('#f2f4f6', 'rgb(0,110,120)', '#5a5a5a');
     c.fillStyle = BODY; c.fillRect(0, 0, CW, CH); c.lineJoin = c.lineCap = 'round';
     if (md < 2) { const R = rng(31); for (let i = 0; i < 1500; i++) { c.strokeStyle = md ? `rgba(0,${60 + R() * 140 | 0},150,.25)` : `rgba(${R() > .5 ? '255,255,255' : '0,0,0'},.05)`; c.lineWidth = .8; const x = R() * CW, y = R() * CH, l = 20 + R() * 90; c.beginPath(); c.moveTo(x, y); c.lineTo(x + l, y); c.stroke(); } } // linear grain
@@ -430,7 +446,7 @@ vec3 street(vec3 sky, vec3 w, float rough){
     add(St, 'metal', at(tint(lathe([[.0068, 0], [.0068, .0032], [.0058, .0042], [.0034, .0042], [.0034, .001], [.0001, .001]], 18), SILVER), s * .1325, -.0015, .0062));
     // fork cap: spun aluminium with wrench flats, grooves, dark centre
     const flats = (t, r) => { if (r < .0280) return r; const a = ((t + PI / 6) % (PI / 3)) - PI / 6; return min(r, (.0296 + (r - .0296) * .35) / cos(a)); };
-    const cap = (g, c) => add(St, 'metal', at(typeof c === 'function' ? tintBy(g, c) : tint(g, c), s * FX, .0025, FZ));
+    own = 1; const cap = (g, c) => add(St, 'metal', at(typeof c === 'function' ? tintBy(g, c) : tint(g, c), s * FX, .0025, FZ));
     cap(lathe([[.0318, -.004], [.0318, .0052], [.0302, .0074], [.0290, .0080], [.0246, .0080], [.0240, .0072]], 72, flats), GOLD);
     const tick = (n, a, b) => (x, y, z) => { const t = (Math.atan2(z, x) + PI) / (2 * PI) * n; return abs(t - Math.round(t)) < .17 ? a : b; };
     cap(surf(144, 1, (u, v, o) => { const r = lerp(.0240, .0188, v), t = u * 2 * PI; o.set(r * cos(t), .0072 - .0008 * v, -r * sin(t)); }, { wrap: true }), tick(24, 0xf4f5f6, 0x101114)); // click marks
@@ -438,14 +454,14 @@ vec3 street(vec3 sky, vec3 w, float rough){
     cap(lathe([[.0106, .009], [.0106, .0146], [.0096, .0158], [.0001, .0158]], 6), GOLD);
     cap(rbox(.0022, .0014, .0060, .0004, 1).translate(0, .0127, -.0146).applyMatrix4(new THREE.Matrix4().makeRotationY(s * .7)), s > 0 ? ANOD : 0xf0f2f4);
     cap(lathe([[.0030, .0156], [.0030, .0166], [.0022, .0168], [.0001, .0160]], 14), 0x33363b);
-    if (s < 0) { add(St, 'plastic', C(sweep([V(-FX + .014, .0125, FZ - .012), V(-FX + .021, .0125, FZ - .024), V(-FX + .024, .009, FZ - .032)], () => [.0048, .0036, 3], { seg: 8, rad: 10, round: .003 }))); } // damping lead plug
+    own = 9; if (s < 0) { add(St, 'plastic', C(sweep([V(-FX + .014, .0125, FZ - .012), V(-FX + .021, .0125, FZ - .024), V(-FX + .024, .009, FZ - .032)], () => [.0048, .0036, 3], { seg: 8, rad: 10, round: .003 }))); } // damping lead plug
     // fork leg and clip-on clamp below
     const ax = V(0, cos(.41), sin(.41)), top = V(s * FX, .985, -.42);
-    add(St, 'metal', tint(orient(lathe([[.0275, -.42], [.0275, -.02]], 32), top, ax), 0x6f7378));
+    own = 0; add(St, 'metal', tint(orient(lathe([[.0275, -.42], [.0275, -.02]], 32), top, ax), 0x6f7378)); own = 9;
     add(St, 'alloy', orient(lathe([[.0285, -.079], [.0355, -.077], [.0365, -.075], [.0365, -.043], [.0355, -.041], [.0285, -.040]], 40), top, ax));
   }
   // stem nut: red anodised castellated ring, bright bore, hollow
-  {
+  own = 1; {
     const notch = (t, r) => r > .0205 ? r - .0026 * smooth(.45, .70, cos(t * 8)) : r;
     add(St, 'metal', at(tint(lathe([[.0232, 0], [.0232, .0068], [.0218, .0086], [.0200, .0094], [.0152, .0094], [.0143, .0080]], 96, notch), ANOD), 0, -.0062, 0));
     for (let i = 0; i < 8; i++) { const a = (i + .5) / 8 * 2 * PI; add(St, 'metal', at(tint(lathe([[.0021, 0], [.0014, .0008], [.0001, .0010]], 8), 0x3a0408), .0178 * cos(a), .0028, .0178 * sin(a))); }
@@ -455,7 +471,7 @@ vec3 street(vec3 sky, vec3 w, float rough){
     add(St, 'alloy', at(lathe([[.0355, -.05], [.0362, -.0375]], 40), 0, 0, .002));
   }
   // ignition barrel + key
-  {
+  own = 9; {
     const x = -.040, z = -.098;
     add(St, 'plastic', at(lathe([[.0300, -.012], [.0300, .0035], [.0290, .0050], [.0262, .0052], [.0255, .0040], [.0246, .0040], [.0240, .0085], [.0228, .0105], [.0165, .0105], [.0152, .0085], [.0148, .0060]], 56), x, .001, z));
     add(St, 'metal', at(tint(lathe([[.0150, .0055], [.0148, .0076], [.0140, .0082], [.0001, .0082]], 36), 0xb9bdc2), x, .001, z));
@@ -465,7 +481,7 @@ vec3 street(vec3 sky, vec3 w, float rough){
   }
 
   /* ===== brake reservoir ===== */
-  {
+  own = 2; {
     const p = V(.137, 1.004, -.474), ax = V(.03, .985, .15);
     add(St, 'amber', orient(lathe([[.0001, 0], [.020, 0], [.0235, .002], [.0262, .008], [.0285, .036], [.0288, .040]], 48), p, ax));
     add(St, 'parts', tint(orient(lathe([[.0001, .002], [.021, .002], [.0238, .008], [.0252, .026], [.0001, .026]], 32), p, ax), 0x1c0a03)); // fluid
@@ -484,11 +500,12 @@ vec3 street(vec3 sky, vec3 w, float rough){
     const G0 = V(s * .29, .945, -.385), AX = V(s * .14, -.03, .05).normalize(), on = d => G0.clone().addScaledVector(AX, d), Z = V(0, 0, 1).addScaledVector(AX, -AX.z).normalize(), Y = V().crossVectors(Z, AX).multiplyScalar(s).normalize(); // Y ~ up, Z ~ toward the rider
     const B = new THREE.Matrix4().makeBasis(V().crossVectors(Y, Z), Y, Z), frame = d => B.clone().setPosition(on(d)), P = (d, y, z) => on(d).addScaledVector(Y, y).addScaledVector(Z, z);
     const L = (prof, seg, d = 0, mod) => orient(lathe(prof, seg, mod), on(d), AX);
-    add(St, 'alloy', L([[.0112, -.178], [.0112, .15]], 24));
+    own = 9; add(St, 'alloy', L([[.0112, -.178], [.0112, .15]], 24));
     // boss where the bar meets the fork clamp
     add(St, 'alloy', sweep([P(-.170, -.016, .004), P(-.150, -.004, 0), P(-.125, 0, 0)], t => [lerp(.017, .0145, t), lerp(.017, .0145, t), 2.6], { seg: 6, rad: 16, round: .004 }));
     add(St, 'metal', tint(orient(bolt(.0052, .005), P(-.150, .0165, .004), Y), STEEL));
     // rubber grip: ring ridges, flange, end
+    own = 0;
     const gp = [[.0215, .002], [.0225, .0035], [.0225, .0065], [.0178, .0085]]; for (let d = .011; d < .139; d += .0072) gp.push([.0165, d], [.0174, d + .0014], [.0174, d + .0046], [.0165, d + .0060]); gp.push([.0176, .1425], [.0165, .1455], [.012, .1465]);
     add(St, 'rubber', L(gp, 16));
     // bar-end weight
@@ -534,19 +551,21 @@ vec3 street(vec3 sky, vec3 w, float rough){
   cable.push(tube([V(-.086, .998, -.452), V(-.090, 1.006, -.478), V(-.074, 1.002, -.502), V(-.062, .985, -.51), V(-.055, .95, -.50)], .0022, 24, 7)); // damping lead
   const braid = [cable[0], cable[1], cable[2]]; for (const g of cable) { const b = braid.includes(g); uvBy(g, b ? 9 : 3, b ? .75 : .3); tint(g, 0xffffff); const c = g.attributes.color.array, k = b ? 3.6 : .55; for (let i = 0; i < c.length; i++) c[i] *= k; }
   const union = (p, d, c) => { const g = lathe([[.0052, -.009], [.0066, -.008], [.0066, .003], [.0054, .005], [.0054, .012], [.0046, .013]], 6); add(St, 'metal', tint(orient(g, p, d), c)); };
-  union(V(.209, .978, -.470), V(-.35, .25, -1), ANOD); union(V(-.206, .969, -.466), V(.45, .3, -1), ANOD); union(V(.152, .985, -.490), V(.9, -.4, 0), 0x2456c8); union(V(.118, .953, -.545), V(-1, -.8, .4), GOLD); union(V(-.118, .968, -.538), V(1, -.8, .4), GOLD);
+  own = 0; union(V(.209, .978, -.470), V(-.35, .25, -1), ANOD); union(V(-.206, .969, -.466), V(.45, .3, -1), ANOD); own = 2; union(V(.152, .985, -.490), V(.9, -.4, 0), 0x2456c8); own = 0; union(V(.118, .953, -.545), V(-1, -.8, .4), GOLD); union(V(-.118, .968, -.538), V(1, -.8, .4), GOLD);
   const loom = [tube([V(.048, .955, -.375), V(.055, .93, -.352), V(.058, .915, -.33), V(.072, .89, -.31)], .0036, 16, 8), tube([V(.060, .958, -.385), V(.068, .93, -.355), V(.078, .905, -.335), V(.10, .88, -.31)], .0024, 16, 7), tube([V(-.05, .95, -.38), V(-.062, .925, -.35), V(-.085, .90, -.33), V(-.12, .87, -.31)], .0032, 16, 8), tube([V(-.2, .84, -.46), V(-.12, .86, -.50), V(0, .85, -.52), V(.12, .86, -.50), V(.2, .84, -.46)], .009, 30, 10)];
-  add(Bk, 'rubber', ...loom); add(Bk, 'metal', tint(orient(lathe([[.0052, 0], [.0052, .014], [.0042, .016], [.0036, .016]], 14), V(.0565, .922, -.341), V(-.1, .75, -.6)), SILVER));
+  add(Bk, 'rubber', ...loom.slice(0, 3)); own = 9; add(Bk, 'rubber', loom[3]); own = 0; add(Bk, 'metal', tint(orient(lathe([[.0052, 0], [.0052, .014], [.0042, .016], [.0036, .016]], 14), V(.0565, .922, -.341), V(-.1, .75, -.6)), SILVER));
 
   /* ===== merge, bake, build meshes ===== */
   const meshes = [], jobs = [];
-  const queue = (parent, set) => { for (const m in set) { const g = merge(set[m]); jobs.push([parent, m, g]); } };
-  queue(bikeRoot, Bk); queue(bars, St); const cab = merge(cable), rimG = merge(edge); jobs.push([bars, 'carbon', cab], [screen, 'plastic', rimG]);
+  const sorted = L => { L = [...L].sort((a, b) => a.userData.own - b.userData.own); const cut = [0, 0, 0]; for (const g of L) for (let k = g.userData.own; k < 3; k++) cut[k] += g.index ? g.index.count : g.attributes.position.count; const q = merge(L); q.userData.cut = cut; return q; };
+  const queue = (parent, set) => { for (const m in set) jobs.push([parent, m, sorted(set[m])]); };
+  cable.forEach((g, i) => { g.userData.own = i === 0 ? 2 : i === 5 ? 9 : 0; });
+  queue(bikeRoot, Bk); queue(bars, St); const cab = sorted(cable), rimG = merge(edge); jobs.push([bars, 'carbon', cab], [screen, 'plastic', rimG]);
   for (const l of levers) for (const g of [l.metal]) g.translate(l.pv.x, l.pv.y, l.pv.z);
   const tinted = tagTints([...jobs.map(j => j[2]).filter(g => g !== cab), ...levers.map(l => l.metal)], levers.map(l => l.metal), { anod: ANOD, trim: GOLD, mesh: 0x9a9ea4, dim: 0x3a0408 }, BLK);
   bakeAO([...jobs.map(j => j[2]), ...levers.map(l => l.metal)]); tinted.ready();
   const mk = (parent, m, g) => { const o = new THREE.Mesh(g, M[m]); o.castShadow = m !== 'amber'; o.receiveShadow = true; o.frustumCulled = false; parent.add(o); meshes.push(o); return o; };
-  let cabM; for (const [p, m, g] of jobs) { const o = mk(p, m, g); if (g === cab) cabM = o; if (m === 'amber') o.renderOrder = 2; }
+  let cabM; const shared = []; for (const [p, m, g] of jobs) { const o = mk(p, m, g); if (g.userData.cut) shared.push(o); if (g === cab) cabM = o; if (m === 'amber') o.renderOrder = 2; }
   for (const l of levers) { for (const g of [l.metal]) g.translate(-l.pv.x, -l.pv.y, -l.pv.z); l.grp.position.copy(l.pv); bars.add(l.grp); mk(l.grp, 'metal', l.metal); }
   glassMesh.frustumCulled = false; let haloN = 0;
   { const g = new THREE.RingGeometry(.0254, .0266, 40); g.rotateX(-PI / 2).translate(-.040, .0066, -.098); C(g); const u = g.attributes.uv.array; for (let i = 0; i < u.length; i += 2) { u[i] = .875; u[i + 1] = .25; } g.userData.uv = true; icons.push(tint(g, 0xff2010)); haloN = g.attributes.position.count; } // halo around the ignition
@@ -581,16 +600,180 @@ vec3 street(vec3 sky, vec3 w, float rough){
     fragmentShader: 'varying vec2 vP; uniform vec3 uCol; void main(){ float x=max(abs(vP.x)-.28,0.), z=max(abs(vP.y+.55)-1.25,0.); float k=1./(1.+x*x*6.+z*z*1.7); k=max(k*k-.010,0.); gl_FragColor=vec4(uCol*k,0.); }' }));
   under.frustumCulled = false; under.renderOrder = 4; ctx.scene.add(under);
 
+  /* ===== special cockpits: naked, retro, stealth. Built the first time such a bike is chosen, from the same materials.
+     paint swatches in the livery sheet (row at y 1224): 0 gloss, 1 satin, 2 chrome, 3 matte (white, take the vertex colour), 4 base, 5 second, 6 accent, 7 black gloss; art strip below ===== */
+  const sw = (g, i, c = 0xffffff) => { const p = g.attributes.position, n = p.count, u = new Float32Array(n * 2); for (let k = 0; k < n; k++) { u[k * 2] = (i + .5) / 8 + clamp(p.getX(k) * .1 + p.getY(k) * .02 - .02, -.052, .052); u[k * 2 + 1] = 1 - 1224 / LH + clamp((p.getZ(k) + .45) * .055 + (p.getY(k) - .95) * .03, -.034, .034); } g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); g.userData.uv = true; return tint(g, c); };
+  const art = (g, f) => { const p = g.attributes.position, u = new Float32Array(p.count * 2); for (let k = 0; k < p.count; k++) { const q = f(p.getX(k), p.getY(k), p.getZ(k), k); u[k * 2] = q[0]; u[k * 2 + 1] = 1 - lerp(1300, 1532, clamp(q[1], 0, 1)) / LH; } g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); g.userData.uv = true; return tint(g, 0xffffff); };
+  const facet = (g, f) => { const u = g.userData.uv, h = g.index ? g.toNonIndexed() : g; h.computeVertexNormals(); h.userData.uv = u; if (f) { const R = rng(f), c = h.attributes.color.array; for (let i = 0; i < c.length; i += 9) { const k = .72 + R() * .56; for (let j = 0; j < 9; j++) c[i + j] *= k; } } return h; };
+  const mir = f => { for (const s of [-1, 1]) f(s); };
+  // flat polygon outline with softened corners: same number of points for any polygon with the same corners
+  const ringPts = (P, r, k = 4) => { const L = [], n = P.length; for (let i = 0; i < n; i++) { const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n], l1 = hypot(a[0] - b[0], a[1] - b[1]), l2 = hypot(c[0] - b[0], c[1] - b[1]), q = min(r, l1 * .4, l2 * .4); for (let j = 0; j <= k; j++) { const t = j / k, e = (1 - t) * (1 - t) * q / l1, f = t * t * q / l2; L.push([b[0] + (a[0] - b[0]) * e + (c[0] - b[0]) * f, b[1] + (a[1] - b[1]) * e + (c[1] - b[1]) * f]); } } return L; };
+  const shell = (I, O, rows) => surf(O.length, rows.length - 1, (u, v, o) => { const i = Math.round(u * O.length) % O.length, r = rows[Math.round(v * (rows.length - 1))], p = O[i], q = I[i]; o.set(lerp(q[0], p[0], r[0]) * r[2], lerp(q[1], p[1], r[0]) * r[2], r[1]); }, { wrap: true });
+  const faceM = f => new THREE.Matrix4().compose(V(...f.pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(f.rot, 0, 0)), V(1, 1, 1));
+  // tank from a half profile [x, drop] and stations [z, top, width, depth]. hard: creased between the profile points; otherwise smooth
+  function tankFrom(P, T, bow, nu, nv, hard) {
+    const n = P.length - 1, PK = P.map((q, i) => [i / n, q[0], q[1]]), cols = []; for (let s = -1; s <= 1; s += 2) for (let i = 0; i <= n; i++) { const a = s < 0 ? n - i : i; if (hard > 1) { cols.push([s, a / n]); if (i > 0 && i < n) cols.push([s, a / n]); } else if (i < n) for (let k = 0; k < nu; k++) cols.push([s, (a + (s < 0 ? -k : k) / nu) / n]); else cols.push([s, a / n]); }
+    return surf(cols.length - 1, nv, (u, v, o) => { const [s, t] = cols[Math.round(u * (cols.length - 1))], j = min(n - 1, t * n | 0), w = t * n - j, x = hard ? lerp(P[j][0], P[j + 1][0], w) : key(PK, t, 1), y = hard ? lerp(P[j][1], P[j + 1][1], w) : key(PK, t, 2), kx = key(T, v, 3); o.set(s * x * kx, key(T, v, 2) + y * key(T, v, 4), key(T, v, 1) + bow * (x / .18) ** 2 * (1 - smooth(0, .5, v))); }, { flip: true, uv: (u, v, o) => tankUV(o) });
+  }
+  const topPlate = (X, front, rear, nx, b = .003) => { const pr = [[0, 0], [.2, 0], [.4, 0], [.6, 0], [.8, 0], [1, 0], [1, 0], [2, -b], [2, -b], [2, -.024], [2, -.024], [-1, -.024], [-1, -.024], [-1, -b], [-1, -b], [0, 0]], n = pr.length; // front -> rear, over the edge and back underneath
+    return C(surf(n, nx, (u, v, o) => { const [s, h] = pr[Math.round(u * n) % n], k = v * 2 - 1, x = X * sin(k * PI / 2), f = front(x), r = max(f + .0004, rear(x)), q = min(b, (r - f) / 2.01); o.set(x, h, s === 2 ? r : s === -1 ? f : lerp(f + q, r - q, s)); }, { wrap: true, uv: (u, v, o) => clampUV(o) })); };
+  const BG = s => V(s * .29, .945, -.385), BX = s => V(s * .14, -.03, .05).normalize(), onBar = (s, d) => BG(s).addScaledVector(BX(s), d);
+  // triangle soup turned toward the rider's eye
+  const EYE = V(0, 1.42, .06), seen = L => { const a = V(), b = V(), n = V(), pos = []; for (const t of L) { n.crossVectors(a.subVectors(t[1], t[0]), b.subVectors(t[2], t[0])); const q = n.dot(a.subVectors(EYE, t[0])) < 0 ? [t[0], t[2], t[1]] : t; for (const p of q) pos.push(p.x, p.y, p.z); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g; };
+
+  const BUILD = {
+    /* ---- streetfighter: tapered bar on risers, dash on a stalk, slim headlight, orange forks, shrouds beside the tank ---- */
+    naked(S, F, U) {
+      const c = S.col, OR = c.anod, RAW = 0xaeb3b8, IRON = 0x4a4e54, fr = x => { const a = abs(x), k = circ(a, BR); return a > FX ? FZ - k : min(FZ - k, lerp(-.094, -.052, clamp((a - .03) / .05, 0, 1))); }, re = x => { const a = abs(x), k = circ(a, BR); return a > FX ? FZ + k : max(FZ + k - (a < .07 ? .03 : 0), lerp(.038, -.028, clamp((a - .016) / .062, 0, 1))); };
+      add(U, 'clamp', tint(topPlate(FX + BR - .0004, fr, re, 96, .0045), 0xffffff));
+      // one-piece bar: fat in the middle, thin at the grips
+      const bar = []; for (const [x, y, z] of [[-.2716, .949, -.3916], [-.2346, .9569, -.4048], [-.1977, .9648, -.4180], [-.152, .992, -.434], [-.106, 1.0255, -.4465], [-.055, 1.037, -.452]]) bar.push(V(x, y, z)); bar.push(V(0, 1.037, -.452)); for (let i = 5; i >= 0; i--) bar.push(V(-bar[i].x, bar[i].y, bar[i].z));
+      add(U, 'metal', tint(sweep(bar, t => { const r = lerp(.0152, .0112, smooth(.10, .30, abs(t - .5))); return [r, r, 2]; }, { seg: 84, rad: 16, cap: false }), RAW));
+      const bm = new THREE.Matrix4().compose(V(0, 1.037, -.452), new THREE.Quaternion().setFromEuler(new THREE.Euler(.62, 0, 0)), V(1, 1, 1)), B = g => g.applyMatrix4(bm);
+      add(U, 'metal', tint(B(rbox(.112, .0145, .040, .0035, 2).translate(0, .0125, 0)), 0x3b3e43), tint(B(rbox(.112, .0145, .040, .003, 2).translate(0, -.0085, 0)), OR));
+      for (const x of [-.0475, .0475]) for (const z of [-.0145, .0145]) add(U, 'metal', tint(B(orient(bolt(.0044, .0042), V(x, .0195, z), UP)), SILVER));
+      { const g = B(new THREE.PlaneGeometry(.080, .029).rotateX(-PI / 2).translate(0, .0201, 0)), u = g.attributes.uv.array; for (let i = 0; i < 8; i += 2) { u[i] = lerp(10, 330, u[i]) / CW; u[i + 1] = 1 - lerp(635, 530, u[i + 1]) / CH; } g.userData.uv = true; add(U, 'clamp', tint(g, 0xffffff)); }
+      mir(s => {
+        add(U, 'metal', tint(sweep([V(s * .040, .978, -.436), V(s * .040, 1.006, -.446), V(s * .038, 1.030, -.452)], t => [lerp(.0175, .0145, t), lerp(.0185, .0155, t), 4], { seg: 6, rad: 20, round: .003 }), OR));
+        const ax = V(0, cos(.41), sin(.41)), top = V(s * FX, .985, -.42); // anodised fork tubes, machined lower clamp
+        add(U, 'metal', tint(orient(lathe([[.0292, -.42], [.0292, -.028]], 32), top, ax), OR), tint(orient(lathe([[.0285, -.105], [.0385, -.102], [.0395, -.098], [.0395, -.070], [.0385, -.066], [.0285, -.063]], 36), top, ax), RAW));
+        for (const d of [-.096, -.046]) add(U, 'metal', tint(orient(lathe([[.0118, d - .004], [.0136, d - .003], [.0136, d + .003], [.0118, d + .004]], 24), BG(s), BX(s)), OR));
+      });
+      // dash pod: machined bezel, black body, stalk
+      const f = FACE.naked, m = faceM(f), I = ringPts(f.poly, .006), O = ringPts(f.poly.map(([x, y]) => [x + sign(x) * .0085, y + sign(y) * .0085]), .010), Q = g => g.applyMatrix4(m);
+      add(F, 'metal', tint(Q(shell(I, O, [[1.15, -.004, 1], [1.15, .001, 1], [1, .0050, 1], [.86, .0060, 1], [.30, .0052, 1], [.12, .0030, 1], [0, .0004, 1]])), 0x5a5e64));
+      add(F, 'plastic', tint(Q(shell(I, O, [[1.1, -.050, .55], [1.2, -.040, .80], [1.25, -.020, .97], [1.25, -.003, 1]])), 0xffffff), tint(Q(new THREE.PlaneGeometry(.172, .114).translate(0, 0, -.003)), 0x222222));
+      add(F, 'rubber', tint(Q(rbox(.108, .0072, .004, .0015).translate(0, .0592, .0048)), 0xffffff));
+      add(F, 'metal', tint(sweep([V(0, 1.040, -.562), V(0, 1.000, -.540), V(0, .972, -.500), V(0, .965, -.47)], t => [lerp(.018, .024, t), .007, 4], { seg: 14, rad: 14, round: .004, up: V(0, .5, 1) }), OR));
+      mir(s => add(F, 'metal', tint(sweep([V(s * .052, 1.030, -.585), V(s * .075, 1.000, -.60), V(s * .098, .970, -.60)], () => [.0065, .0045, 3], { seg: 8, rad: 10, round: .003 }), RAW), tint(orient(bolt(.0050, .004), V(s * .098, .9790, -.598), V(0, .9, .4)), SILVER)));
+      // headlight housing and the flyscreen lip on it
+      const hl = (u, v, o) => { const x = u * 2 - 1, w = key([[0, .132], [.35, .146], [.7, .118], [1, .050]], v, 1), y = key([[0, 1.022], [.3, 1.054], [.65, 1.056], [.88, 1.028], [1, .980]], v, 1), a = abs(x); return o.set(x * w, y - .010 * smooth(.0, .55, a) - .115 * pow(max(0, a - .55) / .45, 1.7) + .005 * exp(-(((a - .52) / .06) ** 2)), lerp(-.605, -.850, v) + .02 * a * a); };
+      add(F, 'paint', art(surf(40, 20, hl, { flip: false }), (x, y, z) => [.04 + .42 * (x + .150) / .30, (z + .855) / .255]));
+      add(F, 'plastic', tint(surf(24, 4, (u, v, o) => { hl(u, 0, o); o.y -= v * .06; o.x *= 1 - .1 * v; o.z -= v * .03; }, { flip: false }), 0xffffff));
+      const lip = (u, v, o) => { const x = u * 2 - 1, w = lerp(.092, .068, v); return o.set(x * w, lerp(1.046, 1.138, v) - .016 * x * x * (.4 + v) - .010 * pow(abs(x), 8) * v, lerp(-.800, -.705, v) + .032 * x * x); };
+      add(F, 'carbon', tint(surf(24, 8, lip, { flip: false, uv: (u, v) => [u * 2.2, v * 1.6] }), 0xffffff));
+      { const L = [], o = V(); for (let i = 0; i <= 8; i++) L.push(lip(0, i / 8, o).clone()); for (let i = 1; i <= 24; i++) L.push(lip(i / 24, 1, o).clone()); for (let i = 7; i >= 0; i--) L.push(lip(1, i / 8, o).clone()); add(F, 'metal', tint(sweep(L, () => [.0021, .0021, 2], { seg: 60, rad: 6, cap: false }), OR)); }
+      // tank with hard muscle lines, side shrouds, filler
+      const T = [[0, -.292, .868, .80, .55], [.05, -.300, .915, .86, .7], [.1, -.296, .944, .90, .85], [.18, -.262, .963, .95, 1], [.34, -.19, .980, 1, 1.05], [.55, -.08, .984, 1, 1.1], [.76, .07, .955, .82, 1.1], [.9, .19, .902, .56, 1], [1, .27, .848, .48, .8]];
+      add(F, 'paint', tint(tankFrom([[0, -.003], [.046, -.003], [.066, .003], [.112, .015], [.160, -.022], [.192, -.092], [.160, -.19]], T, .055, 5, 44, 2), 0xffffff));
+      mir(s => {
+        const sh = [[.150, .930, -.262], [.205, .934, -.388], [.196, .905, -.512], [.232, .888, -.440], [.236, .868, -.330], [.196, .872, -.215], [.212, .800, -.440], [.216, .770, -.320], [.186, .790, -.21]].map(p => V(p[0] * s, p[1], p[2]));
+        const tri = [[0, 1, 4], [0, 4, 5], [1, 3, 4], [1, 2, 3], [3, 6, 4], [2, 6, 3], [4, 6, 7], [4, 7, 5], [5, 7, 8]], g = seen(tri.map(t => t.map(i => sh[i])));
+        add(F, 'paint', art(g, (x, y, z) => [.54 + .42 * (z + .52) / .32, (.95 - y) / .19]));
+        add(F, 'metal', tint(sweep([sh[0], sh[1], sh[2]].map(p => p.clone().add(V(0, .0015, 0))), () => [.0020, .0016, 2], { seg: 24, rad: 6 }), OR)); add(F, 'metal', tint(orient(bolt(.0055, .004), sh[1].clone().lerp(sh[4], .42).lerp(sh[0], .2).add(V(0, .002, 0)), V(s * .7, .8, .1)), SILVER));
+        // trellis tube frame running back under the tank
+        add(F, 'metal', tint(tube([V(s * .05, .915, -.40), V(s * .125, .885, -.345), V(s * .186, .835, -.20), V(s * .205, .76, .0)], .0125, 26, 9), OR), tint(tube([V(s * .06, .82, -.43), V(s * .15, .79, -.33), V(s * .195, .75, -.18), V(s * .205, .68, 0)], .0115, 22, 9), OR), tint(tube([V(s * .125, .885, -.345), V(s * .16, .82, -.30), V(s * .185, .755, -.20)], .009, 10, 7), OR));
+      });
+      add(F, 'plastic', tint(rbox(.30, .22, .50, .03).translate(0, .66, -.16), 0x9a9a9a), tint(rbox(.33, .24, .035, .006).rotateX(-.30).translate(0, .69, -.475), 0x777777));
+      { const p = V(0, .9815, -.085), up = V(0, 1, .05); add(F, 'metal', tint(orient(lathe([[.040, -.004], [.040, .003], [.037, .0055], [.030, .0055], [.029, .003], [.0001, .003]], 48), p, up), IRON), tint(orient(rbox(.052, .006, .012, .002).translate(0, .006, 0), p, up), OR)); }
+      // throttle cables arc in front of the bar
+      for (const [k, a] of [[0, .0034], [.009, .0030]]) add(U, 'parts', tint(tube([V(.236, .944 - k, -.408), V(.214, .985, -.470), V(.160, 1.010 + k, -.520), V(.096, .985 + k, -.530), V(.060, .92, -.49)], a, 34, 7), k ? 0x111214 : 0xf06408));
+    },
+
+    /* ---- cafe racer: two round clocks, bubble screen, headlight bucket, chrome bars and bar-end mirrors, strap over the tank ---- */
+    retro(S, F, U, X) {
+      const c = S.col, BR0 = 0xd9a24a, AL = 0xc6cacd, f = FACE.retro, m = faceM(f), Q = g => g.applyMatrix4(m), ZD = V(0, 0, 1);
+      const fr = x => { const a = abs(x), k = circ(a, BR); return a > FX ? FZ - k : smin(FZ - k, lerp(-.078, -.050, smooth(0, .085, a)), .02); }, re = x => { const a = abs(x), k = circ(a, BR); return a > FX ? FZ + k : smax(FZ + k - (a < .07 ? .03 : 0), lerp(.042, -.026, smooth(.004, .082, a)), .02); };
+      add(U, 'clamp', tint(topPlate(FX + BR - .0004, fr, re, 96, .004), 0xffffff));
+      add(U, 'metal', tint(at(lathe([[.0250, 0], [.0250, .004], [.0225, .0065], [.0205, .0150], [.0180, .0185], [.0001, .0205]], 48), 0, 0, 0), 0xd4d7da)); add(U, 'paint', sw(at(lathe([[.0300, 0], [.0300, .0022], [.0285, .0032], [.0240, .0032]], 48), 0, 0, 0), 2, BR0));
+      mir(s => {
+        const g = (P, k, col) => add(U, 'paint', sw(at(lathe(P, 48), s * FX, .001, FZ), k, col)); g([[.0315, -.004], [.0315, .0065], [.0295, .0085], [.0260, .0088]], 2, 0xdfe2e5); g([[.0262, .0080], [.0262, .0105], [.0245, .0118], [.0215, .0118], [.0205, .0100]], 2, BR0); g([[.0206, .0095], [.0200, .0135], [.0165, .0175], [.0090, .0200], [.0001, .0208]], 2, 0xe6e9ec);
+        // clip-on: polished tube into a ring round the fork leg
+        const ax = V(0, cos(.41), sin(.41)), top = V(s * FX, .985, -.42); add(U, 'paint', sw(orient(lathe([[.0285, -.078], [.0360, -.076], [.0372, -.073], [.0372, -.045], [.0360, -.042], [.0285, -.040]], 40), top, ax), 2, 0xc9cdd1), sw(orient(lathe([[.0113, -.186], [.0113, .15]], 28), BG(s), BX(s)), 2, 0xe2e5e8), sw(sweep([onBar(s, -.176).add(V(0, -.014, .003)), onBar(s, -.150)], () => [.0165, .0165, 2.6], { seg: 4, rad: 16, round: .006 }), 2, 0xc9cdd1));
+        // bar-end mirror: round, on a bent stalk
+        const e = onBar(s, .176), c0 = V(s * .512, .992, -.440), n = V(-s * .34, .74, .62).normalize(); add(U, 'paint', sw(tube([e, onBar(s, .198), V(s * .505, .930, -.350), V(s * .520, .962, -.415), c0.clone().addScaledVector(n, -.012)], .0042, 24, 8), 2, 0xd9dcdf), sw(orient(lathe([[.0001, -.017], [.022, -.0145], [.0385, -.006], [.0415, .000], [.0420, .0025], [.0400, .0048], [.0375, .0040], [.0370, .0018]], 48), c0, n), 2, 0xe2e5e8), sw(orient(lathe([[.0372, .0020], [.0001, .0032]], 48), c0, n), 0, 0x8094a6));
+        add(U, 'paint', sw(orient(lathe([[.0126, .168], [.0170, .170], [.0176, .174], [.0176, .182], [.0160, .186], [.0001, .187]], 28), BG(s), BX(s)), 2, BR0));
+      });
+      // clocks: spun cans, stepped bezels, jewels between them, plate underneath
+      mir(s => { const at2 = V(s * f.cx, 0, 0), g = (P, k, col, n = 72) => add(F, 'paint', sw(Q(orient(lathe(P, n), at2, ZD)), k, col)); g([[.0001, -.062], [.026, -.060], [.046, -.046], [.0565, -.026], [.0590, -.006], [.0590, .0015]], 2, 0xd4d8db); g([[.0590, .0010], [.0622, .0020], [.0632, .0050], [.0622, .0082], [.0598, .0096]], 2, 0xf0f2f4); g([[.0598, .0096], [.0582, .0098], [.0572, .0086]], 2, BR0); g([[.0572, .0086], [.0556, .0060], [f.r - .0004, .0006]], 7, 0xffffff); });
+      [[.030, 0x18d060], [.0445, 0xffa31a], [-.0365, 0x2a7dff]].forEach(([y, col]) => { const p = V(0, y, -.004); add(F, 'paint', sw(Q(orient(lathe([[.0068, 0], [.0068, .0045], [.0056, .0058], [.0046, .0050]], 24), p, ZD)), 2, 0xe6e8ea), sw(Q(orient(lathe([[.0047, .0044], [.0040, .0068], [.0022, .0082], [.0001, .0086]], 20), p, ZD)), 0, col)); });
+      add(F, 'metal', tint(Q(rbox(.150, .078, .006, .0028, 3).translate(0, -.004, -.010)), AL));
+      mir(s => add(F, 'metal', tint(sweep([V(s * .040, 1.020, -.545), V(s * .042, 1.002, -.500), V(s * .044, .9925, -.450)], () => [.0105, .0040, 4], { seg: 10, rad: 12, round: .004 }), AL), tint(orient(bolt(.0055, .004), V(s * .044, .9985, -.455), V(0, .98, .2)), BR0)));
+      // headlight bucket with a chrome ring, painted like the tank
+      const hp = V(0, .990, -.700), hd = V(0, -.06, -1); add(F, 'paint', sw(orient(lathe([[.0001, -.106], [.030, -.102], [.058, -.086], [.080, -.056], [.093, -.014], [.0965, .030]], 56), hp, hd), 4), sw(orient(lathe([[.0965, .028], [.1030, .030], [.1050, .038], [.1040, .050], [.0980, .058]], 56), hp, hd), 2, 0xeef0f2), sw(orient(lathe([[.0948, -.004], [.0972, .001], [.0972, .008], [.0966, .012]], 56), hp, hd), 5));
+      mir(s => add(F, 'paint', sw(sweep([V(s * .098, .985, -.700), V(s * .112, .980, -.690), V(s * .118, .950, -.640), V(s * .112, .900, -.52)], () => [.0060, .0110, 3], { seg: 12, rad: 10, round: .004 }), 2, 0xc4c8cc), sw(orient(lathe([[.0001, .012], [.0085, .011], [.0100, .008], [.0100, 0]], 24), V(s * .108, .985, -.700), V(s, .1, 0)), 2, BR0)));
+      // small round bubble screen in a polished edge
+      const rim = (u, o) => { const a = u * PI / 2, k = max(0, cos(a)); return o.set(.158 * sign(u) * pow(abs(sin(a)), .96), 1.022 + .172 * pow(k, .92), -.640 - .085 * pow(k, .8)); }, base = (u, o) => { const a = u * PI / 2, k = max(0, cos(a)); return o.set(.150 * sin(a), 1.005 - .030 * pow(k, .8), -.660 - .180 * pow(k, .85)); };
+      X.glass.push(paintGlass(surf(44, 24, (u, v, o) => { const x = u * 2 - 1; rim(x, r0); base(x, b0); const k = sin(PI * v), q = max(0, cos(x * PI / 2)); o.lerpVectors(b0, r0, v); o.y += k * .034 * q; o.z -= k * .040 * q; o.x += sign(x) * k * .012 * smooth(.3, 1, abs(x)); }, { flip: true, uv: (u, v) => [u, v] }), (u, v) => [.34 + .7 * smooth(.8, .05, v) + .5 * pow(abs(u * 2 - 1), 8), exp(-(((v - .95) / .02) ** 2)), 1]));
+      { const L = []; for (let i = 0; i <= 48; i++) L.push(rim(lerp(-1, 1, i / 48), V())); add(F, 'paint', sw(sweep(L, () => [.0030, .0024, 2.4], { seg: 60, rad: 7, up: V(0, .6, .8) }), 2, 0xeceef0)); const N = []; for (let i = 0; i <= 24; i++) N.push(base(lerp(-1, 1, i / 24), V())); add(F, 'paint', sw(sweep(N, () => [.0075, .0040, 3], { seg: 30, rad: 8 }), 2, 0xc4c8cc)); }
+      mir(s => { const o = V(); rim(s * .80, r0); base(s * .80, b0); o.lerpVectors(b0, r0, .30); add(F, 'paint', sw(orient(lathe([[.0068, 0], [.0068, .0025], [.0052, .0042], [.0001, .0048]], 20), o, V(-s * .3, .55, .75)), 2, BR0)); });
+      // long smooth tank, cream lines, leather strap with a brass buckle
+      const TP = [[0, 0], [.045, -.0035], [.090, -.0155], [.132, -.042], [.158, -.090], [.140, -.17]], TT = [[0, -.286, .868, .78, .5], [.05, -.300, .908, .85, .65], [.1, -.302, .935, .89, .8], [.18, -.278, .957, .93, .95], [.34, -.205, .979, 1, 1.05], [.55, -.09, .990, 1.06, 1.1], [.76, .07, .968, .92, 1.1], [.9, .19, .908, .66, 1], [1, .27, .850, .52, .8]];
+      add(F, 'paint', tint(tankFrom(TP, TT, .050, 7, 44, 0), 0xffffff));
+      const PK = TP.map((q, i) => [i / 5, q[0], q[1]]), onT = (x, v, h) => { let t = 0; for (let i = 0; i < 20; i++) t = clamp(t + (abs(x) / key(TT, v, 3) - key(PK, t, 1)) * 4, 0, 1); return V(x, key(TT, v, 2) + key(PK, t, 2) * key(TT, v, 4) + h, key(TT, v, 1) + .05 * (key(PK, t, 1) / .18) ** 2 * (1 - smooth(0, .5, v))); };
+      add(F, 'paint', art(surf(12, 60, (u, v, o) => { const q = u * 2 - 1, a = abs(q); o.copy(onT(q * .0205, lerp(.035, .97, v), a > .95 ? -.001 : .0034 - .0008 * a * a)); }, { flip: true }), (x, y, z, k) => [(Math.floor(k / 13)) / 60, .5 + (k % 13 / 12 - .5) * .9]));
+      { const bz = .235, L = []; for (const [x, v] of [[-.029, bz - .022], [.029, bz - .022], [.029, bz + .022], [-.029, bz + .022]]) L.push(onT(x, v, .0062)); const R = []; for (let i = 0; i < 4; i++) for (let k = 1; k < 6; k++) R.push(L[i].clone().lerp(L[(i + 1) % 4], k / 6)); R.push(R[0].clone()); add(F, 'paint', sw(sweep(R, () => [.0027, .0023, 2.6], { seg: 56, rad: 8, cap: false }), 2, BR0), sw(sweep([onT(0, bz - .022, .0085), onT(0, bz, .0100), onT(0, bz + .027, .0075)], () => [.0021, .0016, 2], { seg: 10, rad: 7, round: .002 }), 2, 0xf0d090));
+        add(F, 'paint', sw(sweep([-.0225, -.012, 0, .012, .0225].map((x, i) => onT(x, bz + .062, i % 4 ? .0058 : .002)), () => [.0060, .0014, 4], { seg: 14, rad: 8, round: .002, up: V(0, 1, .1) }), 3, 0x8a5226)); }
+      { const p = onT(.082, .56, -.004), up = V(.16, 1, .03), g = (P, k, col) => add(F, 'paint', sw(orient(lathe(P, 56), p, up), k, col)); g([[.036, -.004], [.036, .006], [.034, .0085], [.026, .0100], [.0001, .0120]], 2, 0xdfe2e5); add(F, 'paint', sw(orient(rbox(.058, .006, .010, .0025).translate(0, .014, 0), p, up), 2, BR0)); }
+      // finned cylinder heads looking out below the tank, polished covers
+      mir(s => { const p = V(s * .150, .800, -.285), d = V(s * .86, .50, -.12), P = []; for (let i = 0; i < 7; i++) P.push([.036, i * .0105], [.056 - .002 * i, i * .0105 + .0006], [.056 - .002 * i, i * .0105 + .0036], [.036, i * .0105 + .0045]); add(F, 'metal', tint(orient(lathe(P, 40), p, d), 0x9ba0a5)); add(F, 'paint', sw(orient(lathe([[.044, .070], [.045, .080], [.041, .089], [.028, .095], [.0001, .097]], 40), p, d), 2, 0xd5d8db), sw(orient(lathe([[.0100, .094], [.0100, .100], [.0080, .1025], [.0001, .1025]], 6), p, d), 2, BR0)); });
+      add(F, 'plastic', tint(rbox(.25, .24, .52, .04).translate(0, .68, -.13), 0x8a8a8a));
+      mir(s => add(F, 'paint', sw(tube([V(s * .045, .905, -.395), V(s * .105, .885, -.345), V(s * .150, .850, -.24), V(s * .165, .80, -.05)], .0125, 24, 9), 7), sw(tube([V(s * .160, .770, -.325), V(s * .205, .715, -.44), V(s * .180, .62, -.50)], .0165, 18, 10), 2, 0x8c8072)));
+    },
+
+    /* ---- stealth: everything cut into flat facets, one wide glass blade for a dash, thin lines of light ---- */
+    stealth(S, F, U, X) {
+      const f = FACE.stealth, m = faceM(f), Q = g => g.applyMatrix4(m), BL = 0xffffff;
+      const lin = (a, L) => { if (a <= L[0][0]) return L[0][1]; for (let i = 1; i < L.length; i++) if (a <= L[i][0]) return lerp(L[i - 1][1], L[i][1], (a - L[i - 1][0]) / (L[i][0] - L[i - 1][0])); return L[L.length - 1][1]; };
+      const fr = x => { const a = abs(x), k = lin(a, [[0, -.108], [.034, -.096], [.062, -.072], [.118, -.079], [.142, -.058], [.1475, -.037]]); return k; }, re = x => lin(abs(x), [[0, .044], [.020, .040], [.070, -.016], [.112, .006], [.138, -.012], [.1475, -.036]]);
+      add(U, 'clamp', tint(topPlate(.1475, fr, re, 110, .004), BL));
+      mir(s => { add(U, 'alloy', tint(orient(lathe([[.0112, -.178], [.0112, .15]], 24), BG(s), BX(s)), 0x777777), tint(sweep([onBar(s, -.170).add(V(0, -.016, .004)), onBar(s, -.150), onBar(s, -.118)], t => [lerp(.018, .015, t), lerp(.018, .015, t), 6], { seg: 5, rad: 8, round: .004 }), 0x888888)); });
+      // blade: glass flush in a thin satin frame, on two wedge arms
+      const I = ringPts(f.poly, .004, 2), O = ringPts(f.poly.map(([x, y]) => [x * 1.032, y * 1.13]), .004, 2);
+      add(F, 'paint', sw(facet(Q(shell(I, O, [[1, -.020, .90], [1, -.004, 1], [1, -.004, 1], [.92, .0044, 1], [.92, .0044, 1], [.10, .0036, 1], [0, .0006, 1]]))), 1, 0x17181c), sw(Q(shell(I, O, [[0, -.026, .86], [0, -.0245, .5], [0, -.024, .02]])), 1, 0x0c0d10));
+      add(F, 'plastic', tint(Q(new THREE.PlaneGeometry(.37, .08).translate(0, 0, -.004)), 0x111111));
+            const both = (tris, i, col, seed) => mir(s => add(F, 'paint', facet(sw(seen(tris.map(t => t.map(p => V(p[0] * s, p[1], p[2])))), i, col), seed)));
+      // shoulders and their inner walls, coarse and flat
+      const EZ = [-.965, -.86, -.755, -.655, -.565, -.47, -.36, -.22, -.05, .12], eg = (z, k) => key(EDGE, z, k), PR = [[-.004, -.030], [0, 0], [.020, -.004], [.046, -.040], [.040, -.15], [.0, -.36]];
+      mir(s => { const g = surf(PR.length - 1, EZ.length - 1, (u, v, o) => { const p = PR[Math.round(u * (PR.length - 1))], j = Math.round(v * (EZ.length - 1)), z = EZ[j], k = 1 + .7 * exp(-(((z + .62) / .12) ** 2)); o.set(s * max(0, eg(z, 1) + p[0] * k), eg(z, 2) + p[1] + (p[0] > .01 ? .004 * (j & 1 ? 1 : -1) : 0), z + (p[0] > .03 ? .03 * (j & 1 ? 1 : -1) : 0)); }, { flip: s > 0 }); add(F, 'paint', facet(sw(g, 4), 11)); });
+      { const g = surf(8, 11, (u, v, o) => { const z = lerp(-.965, .15, v), x = u * 2 - 1, w = eg(z, 1) - .003, ye = eg(z, 2) - .028, yb = key(TUBY, z, 1); o.set(x * w, yb + (ye - yb) * pow(abs(x), 3), z + (Math.round(u * 8) & 1 ? .045 : -.02) * sin(v * PI)); }, { flip: true }); g.userData.uv = false; add(F, 'plastic', facet(tint(g, 0x6c6c72), 5)); }
+      // deck in front of the dash, its low dark screen, inner panels beside the clamp
+      both([[[0, 1.052, -.640], [.120, 1.050, -.632], [.085, .985, -.86]], [[0, 1.052, -.640], [.085, .985, -.86], [0, .982, -.93]], [[.120, 1.050, -.632], [.212, 1.026, -.640], [.150, .975, -.84]], [[.120, 1.050, -.632], [.150, .975, -.84], [.085, .985, -.86]], [[.212, 1.026, -.640], [eg(-.655, 1), eg(-.655, 2) - .004, -.655], [eg(-.755, 1), eg(-.755, 2) - .004, -.755]], [[.212, 1.026, -.640], [eg(-.755, 1), eg(-.755, 2) - .004, -.755], [.150, .975, -.84]], [[.085, .985, -.86], [.150, .975, -.84], [eg(-.92, 1), .945, -.92]], [[.085, .985, -.86], [eg(-.92, 1), .945, -.92], [0, .982, -.93]]], 4, BL, 23);
+      both([[[.155, 1.000, -.565], [.196, 1.012, -.612], [eg(-.565, 1), eg(-.565, 2) - .010, -.565]], [[.155, 1.000, -.565], [eg(-.565, 1), eg(-.565, 2) - .010, -.565], [.215, .925, -.500]], [[eg(-.565, 1), eg(-.565, 2) - .010, -.565], [.292, .905, -.47], [.215, .925, -.500]], [[.155, 1.000, -.565], [.215, .925, -.500], [.150, .900, -.500]], [[.196, 1.012, -.612], [eg(-.655, 1), eg(-.655, 2) - .010, -.655], [eg(-.565, 1), eg(-.565, 2) - .010, -.565]]], 4, BL, 31);
+      const GP = [[0, 1.150, -.715, 0, .972, -.90], [.105, 1.128, -.700, .125, .972, -.862], [.198, 1.040, -.660, .222, .985, -.735]], tri = [], uvg = [], sq = (a, b) => { const A = GP[a], B = GP[b]; for (const s of [-1, 1]) { const P = [[A[3], A[4], A[5], a, 0], [B[3], B[4], B[5], b, 0], [B[0], B[1], B[2], b, 1], [A[0], A[1], A[2], a, 1]].map(p => [p[0] * s, p[1], p[2], .5 + s * p[3] * .22, p[4]]); for (const i of s > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) { tri.push(P[i][0], P[i][1], P[i][2]); uvg.push(P[i][3], P[i][4]); } } }; sq(0, 1); sq(1, 2);
+      { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvg, 2)); g.computeVertexNormals(); X.glass.push(idxd(paintGlass(g, (u, v) => [1.35 + .35 * (1 - v), 0, .35]))); }
+      { const L = [2, 1, 0].map(i => V(-GP[i][0], GP[i][1], GP[i][2])).concat([1, 2].map(i => V(GP[i][0], GP[i][1], GP[i][2]))); for (let i = 0; i < 4; i++) add(F, 'paint', sw(sweep([L[i], L[i + 1]], () => [.0026, .0018, 3], { seg: 1, rad: 6, round: .001, up: V(0, .6, .8) }), 1, 0x24262c)); }
+      // blades instead of wings
+      both([[[.262, 1.012, -.735], [.500, 1.058, -.600], [.300, 1.024, -.640]], [[.262, 1.012, -.735], [.300, 1.024, -.640], [.268, 1.012, -.640]], [[.262, 1.012, -.735], [.292, 1.002, -.660], [.500, 1.058, -.600]], [[.300, 1.024, -.640], [.500, 1.058, -.600], [.292, 1.002, -.660]], [[.268, .985, -.665], [.418, .990, -.560], [.290, .988, -.590]], [[.268, .985, -.665], [.286, .972, -.610], [.418, .990, -.560]]], 1, 0x24262d, 9);
+      // side panels between tank and fairing
+      { const A = [[0, .205, .955, -.50], [.3, .262, .885, -.38], [.62, .296, .795, -.23], [1, .30, .67, .04]], B = [[0, .140, .915, -.455], [.3, .150, .890, -.335], [.62, .186, .86, -.2], [1, .21, .77, .06]]; mir(s => { const g = surf(2, 6, (u, v, o) => { const j = Math.round(v * 6), k = u === .5 ? .42 + (j & 1 ? .22 : -.10) : u, w = u === .5 ? .022 : 0; o.set(s * lerp(key(B, v, 1), key(A, v, 1), k), lerp(key(B, v, 2), key(A, v, 2), k) + w, lerp(key(B, v, 3), key(A, v, 3), k)); }, { flip: s > 0 }); add(F, 'paint', facet(sw(g, 4), 17)); }); }
+      // tank
+      const TT = [[0, -.292, .866, .82, .5], [.05, -.304, .918, .88, .7], [.18, -.250, .966, .97, 1], [.42, -.150, .984, 1, 1.05], [.62, -.02, .980, .98, 1.1], [.82, .12, .938, .72, 1.1], [1, .27, .848, .48, .8]];
+      { const g = tankFrom([[0, 0], [.034, -.001], [.088, .018], [.150, -.024], [.198, -.100], [.165, -.20]], TT, .060, 1, 6, 1); add(F, 'paint', facet(tint(g, 0xffffff), 3)); }
+      { const p = V(0, .985, -.06), up = V(0, 1, .02); add(F, 'metal', tint(facet(orient(lathe([[.036, -.004], [.036, .004], [.030, .008], [.0001, .008]], 6), p, up)), 0x2a2c33)); }
+      // light: hairlines along the fairing edge and under the blade
+      mir(s => { const L = EZ.slice(1, 6).map(z => V(s * (eg(z, 1) + .0005), eg(z, 2) + .0016, z)); for (let i = 0; i < 4; i++) { const g = new THREE.TubeGeometry(new THREE.LineCurve3(L[i], L[i + 1]), 1, .0018, 5), u = g.attributes.uv.array; for (let k = 0; k < u.length; k += 2) u[k] = (i + u[k]) / 4; X.neon.push(g); } });
+      { const P = f.poly, a = P[5], b = P[0], c = P[1], d = P[2], L = [a, b, c, d].map(p => V(p[0] * 1.024, p[1] * 1.10, .0046).applyMatrix4(m)); for (let i = 0; i < 3; i++) { const g = new THREE.TubeGeometry(new THREE.LineCurve3(L[i], L[i + 1]), 1, .0014, 5), u = g.attributes.uv.array; for (let k = 0; k < u.length; k += 2) u[k] = [.0, .1, .9][i] + u[k] * [.1, .8, .1][i]; X.neon.push(g); } }
+    },
+  };
+  const cps = {}; let cp = null;
+  function cockpitOf(S) {
+    if (!BUILD[S.cockpit]) return null; if (cps[S.id]) return cps[S.id];
+    const F = {}, U = {}, X = { glass: [], neon: [] }, fixed = new THREE.Group(), turn = new THREE.Group(), L = []; own = 0; BUILD[S.cockpit](S, F, U, X);
+    for (const [p, set] of [[fixed, F], [turn, U]]) for (const m in set) L.push([p, m, merge(set[m])]);
+    bakeAO(L.map(j => j[2]), jobs.filter(j => j[2].userData.cut).map(j => [j[2], j[2].userData.cut[KEEP[S.cockpit]]]));
+    for (const [p, m, g] of L) mk(p, m, g);
+    if (X.glass.length) { const o = new THREE.Mesh(mergeGeometries(X.glass), glass); o.renderOrder = 5; o.frustumCulled = false; fixed.add(o); }
+    if (X.neon.length) { const o = new THREE.Mesh(mergeGeometries(X.neon), neonMat); o.frustumCulled = false; fixed.add(o); }
+    bikeRoot.add(fixed); bars.add(turn); return cps[S.id] = { fixed, turn };
+  }
+  const KEEP = { naked: 2, retro: 0, stealth: 1 }; // which shared parts stay (see `own`)
+  function dressCockpit(S) {
+    const n = cockpitOf(S), k = n ? KEEP[S.cockpit] : -1; if (cp && cp !== n) cp.fixed.visible = cp.turn.visible = false; cp = n; if (n) n.fixed.visible = n.turn.visible = true;
+    screen.visible = !n; for (const o of shared) { const cut = o.geometry.userData.cut, c = n ? cut[k] : Infinity; o.geometry.setDrawRange(0, c); o.visible = c > 0; } icoMesh.geometry.setDrawRange(0, n ? icoMesh.geometry.index.count - 240 : Infinity);
+  }
+
   /* ===== dressing the bike ===== */
   const LOOK = { // per pattern: what the clamp, trim and body materials do. Everything here is uniforms and vertex colours
     stock: { flake: .30, env: 1.7, screenK: 1 }, scales: { flake: .26, env: 1.75, screenK: 1.05, fins: 1, neon: 1, em: 1.9, body: '#2b1a45', cut: '#a8ff63', trim: 0x7dff2a, mesh: 0x9a5cff, lever: 0x3d1590, carbon: [.95, .72, 1.5] },
     lava: { flake: .10, env: 1.0, screenK: .92, fins: 1, neon: .8, em: 4.2, pulse: 1, body: '#161719', cut: '#ff7a30', trim: 0x2a2c30, mesh: 0xff5a14, lever: 0x9a2a06, carbon: [.75, .72, .72] }, fox: { flake: .28, env: 1.7, screenK: 1, wings: 0xff3fb4, neon: 1, em: 1.8, body: '#3a1850', cut: '#5fe6ff', trim: 0x18d8ff, mesh: 0x18d8ff, lever: 0xc41c82, carbon: [1.15, .85, 1.35] },
-    royal: { flake: .035, env: 2.3, screenK: 1.12, wings: 0xffb327, em: 0, body: '#101012', cut: '#ffc84a', trim: 0xffb327, mesh: 0xffb327, lever: 0xc98a1c, carbon: [1.05, .95, .78] }, hex: { flake: .22, env: 1.8, screenK: 1.03, wings: 0x2f9dff, neon: .9, em: 1.7, body: '#9fb6c8', cut: '#06305e', ink: '#06223f', trim: 0x4fb4ff, mesh: 0x4fd8ff, lever: 0x1a6fd0, carbon: [.8, 1.0, 1.3] } };
+    royal: { flake: .035, env: 2.3, screenK: 1.12, wings: 0xffb327, em: 0, body: '#101012', cut: '#ffc84a', trim: 0xffb327, mesh: 0xffb327, lever: 0xc98a1c, carbon: [1.05, .95, .78] }, hex: { flake: .22, env: 1.8, screenK: 1.03, wings: 0x2f9dff, neon: .9, em: 1.7, body: '#9fb6c8', cut: '#06305e', ink: '#06223f', trim: 0x4fb4ff, mesh: 0x4fd8ff, lever: 0x1a6fd0, carbon: [.8, 1.0, 1.3] },
+    slash: { flake: .05, env: 1.45, screenK: 1, trim: 0xc4c8cc, mesh: 0x9a9ea4, lever: 0x26282b, carbon: [.8, .8, .8] }, retro: { flake: .02, env: 1.9, screenK: 1, trim: 0xd9a24a, mesh: 0xc4c8cc, lever: 0xc9cdd1, carbon: [.8, .8, .8] }, stealth: { flake: .10, env: 1.15, screenK: 1, neon: .5, em: 1.1, under: .55, trim: 0x33353e, mesh: 0x33353e, lever: 0x17181c, carbon: [.6, .6, .68] } };
   let theme = 'day', K0 = LOOK.stock, glowBase = 0, carbon0 = M.carbon.color.clone(); const hue = new THREE.Color();
   const GL0 = new THREE.Color(0x1c1d1e);
-  function lights() { const i = theme === 'day' ? 0 : theme === 'dusk' ? 1 : 2, n = (K0.neon || 0); neonU.uGain.value = n * [1.9, 2.0, 1.25][i]; glowBase = (K0.em || 0) * [1, .9, .65][i]; const g = SPEC.col.glow; hue.set(g || 0).multiplyScalar(g ? [.10, .55, .34][i] : 0); uGlow.uCol.value.copy(hue); under.visible = !!g; for (const [o, c] of neonN) o.geometry.setDrawRange(0, n ? c : 0); }
+  function lights() { const i = theme === 'day' ? 0 : theme === 'dusk' ? 1 : 2, n = (K0.neon || 0); neonU.uGain.value = n * [1.9, 2.0, 1.25][i]; glowBase = (K0.em || 0) * [1, .9, .65][i]; const g = SPEC.col.glow; hue.set(g || 0).multiplyScalar(g ? [.10, .55, .34][i] * (K0.under || 1) : 0); uGlow.uCol.value.copy(hue); under.visible = !!g; for (const [o, c] of neonN) o.geometry.setDrawRange(0, n ? c : 0); neonBody.visible = neonRim.visible = n > 0 && !cp; }
   function setBike(S) {
-    SPEC = S; const L = K0 = LOOK[S.pattern] || LOOK.stock, stock = L === LOOK.stock, was = SKIN; SKIN = stock ? STOCK : { body: L.body, cut: L.cut, ink: L.ink, plate: '#' + S.col.anod.toString(16).padStart(6, '0'), of: '#' + S.col.accent.toString(16).padStart(6, '0') };
+    SPEC = S; dressCockpit(S); const L = K0 = LOOK[S.pattern] || LOOK.stock, stock = L === LOOK.stock, was = SKIN; SKIN = stock || cp ? STOCK : { body: L.body, cut: L.cut, ink: L.ink, plate: '#' + S.col.anod.toString(16).padStart(6, '0'), of: '#' + S.col.accent.toString(16).padStart(6, '0') };
     LV.repaint(S); M.paint.normalScale.setScalar(L.flake); M.paint.envMapIntensity = L.env; pearl.value.set(0, 0, 0, 0); if (S.finish === 'pearl') { hue.set(S.shift); pearl.value.set(hue.r, hue.g, hue.b, .8); }
     const cm = M.clamp; if (!setBike.done || setBike.done !== S.id) { for (const [x, md] of [[cm.map, 0], [cm.roughnessMap, 1]]) { const c = x.image.getContext('2d'); c.reset(); clampPaint(c, md); x.needsUpdate = true; } const c = hc.getContext('2d'); c.reset(); clampPaint(c, 2); normalInto(cm.normalMap, hc, 5); } setBike.done = S.id;
     tinted.apply(stock ? null : { anod: S.col.anod, trim: L.trim, mesh: L.mesh, dim: hue.set(S.col.anod).multiplyScalar(.12).getHex(), lever: L.lever });
@@ -609,7 +792,7 @@ vec3 street(vec3 sky, vec3 w, float rough){
     update(dt, st) {
       if (K0.em || K0.neon) { // cracks breathe with the revs, neon runs toward the rider with speed
         const r = clamp(st.rpm / 14000, 0, 1), p = K0.pulse ? (.30 + 1.0 * r * r) * (1 + .14 * sin(st.t * 7.3) + .08 * sin(st.t * 17.1)) + (st.shifting > 0 ? .8 : 0) : .85 + .15 * sin(st.t * 2.2) + .25 * r;
-        M.paint.emissiveIntensity = glowBase * p; neonU.uT.value = (neonU.uT.value + dt * (.25 + st.speed * .012)) % 1; uGlow.uCol.value.set(SPEC.col.glow || 0).multiplyScalar((theme === 'day' ? .07 + .25 * (st.dark || 0) : theme === 'dusk' ? .42 : .30) * (K0.pulse ? .5 + .6 * p : 1));
+        M.paint.emissiveIntensity = glowBase * p; neonU.uT.value = (neonU.uT.value + dt * (.25 + st.speed * .012)) % 1; uGlow.uCol.value.set(SPEC.col.glow || 0).multiplyScalar((theme === 'day' ? .07 + .25 * (st.dark || 0) : theme === 'dusk' ? .42 : .30) * (K0.pulse ? .5 + .6 * p : 1) * (K0.under || 1));
       } else M.paint.emissiveIntensity = 0;
       if (under.visible) { under.position.copy(bikeRoot.position); under.position.y += .02; under.rotation.set(Math.atan(ctx.path.grade(st.s)), -ctx.path.heading(st.s), 0, 'YXZ'); }
       { const h = ctx.path.heading(st.s), n = st.theme === 'night', d = st.theme === 'dusk'; ride.uRS.value.set(st.s % 26, Math.floor(st.s / 26) % 64, (st.s - 27) % (160 / 3), st.s % 9); ride.uRH.value.set(Math.cos(h), Math.sin(h), st.deck ? 0 : st.inTunnel || 0, n ? 1 : d ? .35 : 0); { const k = Math.round((st.s - 27) * 3 / 160) % 12; n && k !== 7 && k !== 8 ? ride.uRL.value.setRGB(.80, .84, 1.12) : ride.uRL.value.setRGB(1, .62, .28); } ride.uRL.value.multiplyScalar(n ? 2.4 : d ? .8 : 0); }

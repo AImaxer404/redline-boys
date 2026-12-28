@@ -5,6 +5,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { clamp, damp, lerp, smooth, rng, canvasTex } from './util.js';
 
+import { parts, glue } from './realbike.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
 const WB = .72, RF = .30, RR = .325;
 const both = f => { f(-1); f(1); };
@@ -259,7 +260,7 @@ function bodywork(spec) {
 }
 
 /* ================= liveries ================= */
-let CRACK = null;
+let CRACK = null, SMALL = false; // phones: half-size sheets
 function cracks() { // Worley edges, 2.2 x 1 m
   if (CRACK) return CRACK; const W = 1100, H = 500, N = 13, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H), D = im.data, r = rng(9), gx = W / 48 | 0, gy = H / 48 | 0, px = [], py = [], cs = 48; for (let i = 0; i < (gx + 3) * (gy + 3); i++) { px.push(r()); py.push(r()); }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wx = x + 9 * Math.sin(y * .045 + x * .013) + 4 * Math.sin(y * .13), wy = y + 9 * Math.sin(x * .04 + 2) + 3 * Math.sin(x * .15), cx = Math.floor(wx / cs), cy = Math.floor(wy / cs); let a = 1e9, b = 1e9; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const qx = clamp(cx + i + 1, 0, gx + 2), qy = clamp(cy + j + 1, 0, gy + 2), k = qy * (gx + 3) + qx, dx = (cx + i + px[k]) * cs - wx, dy = (cy + j + py[k]) * cs - wy, d = Math.sqrt(dx * dx + dy * dy); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
@@ -306,7 +307,7 @@ function livery(spec) {
         const fox = (z, y, s, ro) => { M(); const fl = part === 2 ? 1 : -1; g.translate(z, y); g.rotate(ro); g.scale(s, s * fl * 1.1); const P = (c, ...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) i ? g.lineTo(p[i], p[i + 1]) : g.moveTo(p[i], p[i + 1]); g.closePath(); g.fillStyle = c; g.fill(); }, w = K(W, .12, .3, 0, 0), k = K(0x14061f, 0, .3, .1, 0), a = K(C.accent, .5, .3, 0, 0), pk = K(0xff1f7a, .4, .3, 0, 0);
           P(k, -1.12, -1.32, -.42, -.62, 0, -.72, .42, -.62, 1.12, -1.32, 1.14, .02, .62, .78, 0, 1.36, -.62, .78, -1.14, .02); P(w, -.98, -1.06, -.42, -.48, 0, -.58, .42, -.48, .98, -1.06, .98, 0, .52, .68, 0, 1.18, -.52, .68, -.98, 0); P(pk, -.88, -.80, -.52, -.40, -.82, -.18); P(pk, .88, -.80, .52, -.40, .82, -.18);
           P(pk, 0, -.55, .10, -.18, 0, .05, -.10, -.18); for (const q of [-1, 1]) { P(k, q * .16, .22, q * .66, -.10, q * .72, .08, q * .42, .26); P(a, q * .30, .175, q * .60, .0, q * .60, .08, q * .42, .19); P(pk, q * .95, .12, q * .56, .34, q * .82, .32); P(pk, q * .84, .40, q * .46, .48, q * .70, .56); } P(k, -.12, .92, .12, .92, 0, 1.10); };
-        all((p, top) => { if (top) { fox(-.10, 0, .088, -PI / 2); poly(K(D, 0, .3, .1, 0), .60, -.03, 1.1, -.01, 1.1, .01, .60, .03); return; } fox(-.345, .715, .088, 0); text('狐', -.02, .285, .10, K(W, .1, .3, 0, 0), { it: false, font: '"Hiragino Mincho ProN","Hiragino Sans","Yu Mincho",serif', stroke: K(0x14061f, 0, .3, 0, 0) }); glowLine(-.50, .592, -.36, .568, -.215, .584, -.085, .622); line(K(C.second, .9, .3, 0, 0), .006, .44, .862, .74, .955, 1.05, 1.056); }); },
+        all((p, top) => { if (top) { fox(-.10, 0, .088, -PI / 2); poly(K(D, 0, .3, .1, 0), .60, -.03, 1.1, -.01, 1.1, .01, .60, .03); return; } fox(-.02, .885, .072, 0); fox(-.64, .860, .055, 0); text('狐', -.02, .285, .10, K(W, .1, .3, 0, 0), { it: false, font: '"Hiragino Mincho ProN","Hiragino Sans","Yu Mincho",serif', stroke: K(0x14061f, 0, .3, 0, 0) }); glowLine(-.50, .592, -.36, .568, -.215, .584, -.085, .622); line(K(C.second, .9, .3, 0, 0), .006, .44, .862, .74, .955, 1.05, 1.056); }); },
       royal() { const gd = K(C.accent, .10, .28, .35), bk = K(C.second, 0, .22, .35); all((p, top) => {
         if (top) { poly(bk, -.4, -.05, .35, -.022, .35, .022, -.4, .05); line(gd, .004, -.4, -.04, .35, -.014); line(gd, .004, -.4, .04, .35, .014); poly(bk, .42, -.11, 1.1, -.012, 1.1, .012, .42, .11); }
         else { poly(bk, -.95, .85, -.62, .70, -.30, .595, -.02, .665, .15, .70, -.10, .728, -.36, .752, -.66, .808); poly(bk, -.60, .62, -.44, .40, -.20, .14, .5, .14, .5, .24, .10, .315, -.01, .40, -.06, .52, -.10, .64, -.28, .575, -.48, .60); poly(bk, .38, .79, .74, .905, 1.1, 1.035, 1.1, 1.05, .74, .935, .38, .85); poly(gd, -.36, .285, -.17, .188, .30, .20, .37, .226, .08, .240, -.12, .240, -.26, .305); } 
@@ -314,19 +315,26 @@ function livery(spec) {
         if (top) { fil(-.30, .055, .05, 1, 1, bk); fil(-.30, -.055, .05, 1, -1, bk); fil(-.02, .03, .045, 1, 1, bk); fil(-.02, -.03, .045, 1, -1, bk); } else { fil(-.60, .715, .060, 1, 1); fil(-.02, .695, .036, -1, 1); fil(-.40, .345, .055, 1, -1); fil(.02, .275, .050, 1, 1); fil(-.86, .892, .040, 1, 1, bk); fil(.52, .875, .036, 1, 1); fil(-.22, .915, .06, 1, -1, bk); } }); },
       hex() { const s = .060; cells(s, (z, y, top, r) => { const j = (Math.sin(z * 157.3 + y * 291.7) * 43758.5) % 1, h = Math.abs(j), k = top ? smooth(.03, .20, Math.abs(y)) * .5 + smooth(.5, 1, z) * .5 : clamp(1.05 - (y - .12) * 1.25 + .28 * Math.sin(z * 3 + 1) + (h - .5) * .5, 0, 1), R = s * .5 * 1.1547 * lerp(.30, .96, smooth(.12, .75, k)); if (k < .14) return; M(); g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * PI / 3 + PI / 6; g.lineTo(z + Math.cos(a) * R * .87, y + Math.sin(a) * R * 1.0); } g.closePath();
           const lit = h > .86 && k > .35; if (lit) { g.fillStyle = K(C.accent, .85, .3, 0, 0); g.fill(); } else { const c = new THREE.Color(C.second).lerp(new THREE.Color(h > .5 ? 0x0a2350 : C.accent), h * .7); if (mode === 1) return; g.fillStyle = mode ? K(0, 0, .12 + h * .16, 1, .6) : '#' + c.getHexString(); g.fill(); if (!mode) { g.lineWidth = .0025; g.strokeStyle = 'rgba(255,255,255,.55)'; g.stroke(); } } }); all((p, top) => { if (!top) { glowLine(-.92, .856, -.76, .912, -.44, .932); glowLine(.44, .862, .74, .955, 1.05, 1.052); } }); },
+      slash() { const or = K(C.accent, 0, .3, .1, 0), dk = K(C.second, 0, .5, .2, 0), n = rng(12); all((p, top) => { M(); if (mode === 0) for (let i = 0; i < 700; i++) { g.strokeStyle = `rgba(${i & 1 ? '255,255,255' : '0,0,0'},${.03 + n() * .06})`; g.lineWidth = .0006 + n() * .0012; const z = -1.1 + n() * 2.2, y = (top ? -.33 : .1) + n(); g.beginPath(); g.moveTo(z, y); g.lineTo(z + .1 + n() * .3, y + (n() - .5) * .006); g.stroke(); }
+          if (top) { poly(dk, -.40, -.33, -.10, -.33, .22, 0, -.10, .33, -.40, .33, -.08, 0); poly(or, -.06, -.33, -.02, -.33, .30, 0, -.02, .33, -.06, .33, .26, 0); return; }
+          for (const [z, w, c] of [[-.52, .055, dk], [-.42, .020, or], [-.30, .13, dk], [-.125, .034, or], [.02, .05, dk], [.105, .014, or], [.50, .10, dk], [.64, .030, or], [.72, .05, dk]]) poly(c, z, .10, z + w, .10, z + w + .56, 1.14, z + .56, 1.14); }); },
+      retro() { const cr = K(C.second, 0, .35, 0, 0), au = K(C.accent, 0, .2, .9, 0); all((p, top) => {
+          if (top) { poly(cr, -1.1, -.062, 1.1, -.062, 1.1, .062, -1.1, .062); for (const s of [-1, 1]) line(au, .005, -1.1, s * .074, 1.1, s * .074); poly(base, -1.1, -.02, 1.1, -.02, 1.1, .02, -1.1, .02); return; }
+          curve(cr, .030, [-.34, .862, -.20, .915, .02, .885, .22, .815]); curve(au, .005, [-.34, .840, -.20, .892, .02, .862, .22, .793]); curve(au, .005, [-.34, .884, -.20, .938, .02, .908, .22, .837]);
+          line(cr, .026, -.80, .790, -.44, .800); line(au, .0045, -.80, .770, -.44, .780); line(cr, .020, .60, .930, .86, .930); M(); g.fillStyle = cr; g.beginPath(); g.ellipse(-.60, .905, .058, .068, 0, 0, 7); g.fill(); g.strokeStyle = au; g.lineWidth = .005; g.stroke(); }); },
+      stealth() { const c1 = K(0x1d1f25, 0, .42, .5, 0), c2 = K(0x0c0d10, 0, .62, .3, 0); all((p, top) => { if (top) { poly(c1, -.40, -.33, -.05, -.12, .30, -.33); poly(c1, -.40, .33, -.05, .12, .30, .33); return; } poly(c1, -1, .9, -.52, .815, -.32, .60, -.60, .64); poly(c2, -.32, .60, -.02, .655, .02, .52, -.20, .35, -.46, .43); poly(c1, -.20, .35, .06, .385, .02, .145); poly(c1, .42, .82, .98, 1.08, .66, .87); }); },
     }; (PT[spec.pattern] || PT.stock)();
     /* names, numbers, small print */
     all((p, top) => {
       const dark = spec.pattern === 'lava' || spec.pattern === 'royal' || spec.pattern === 'scales', ink = spec.pattern === 'royal' ? K(C.accent, .10, .28, .3) : spec.pattern === 'lava' ? K(0xffd9b8, .35, .5, 0, 0) : wht, word = spec.name.split(' ');
       if (top) return; const st = spec.pattern === 'stock' ? null : spec.pattern === 'royal' || spec.pattern === 'lava' ? null : K(D, 0, .3, .1, 0);
-      if (spec.pattern !== 'royal') text(word[0], spec.pattern === 'fox' ? -.03 : -.03, spec.pattern === 'fox' ? .728 : .222 + (spec.pattern === 'stock' ? 0 : .0), spec.pattern === 'fox' ? .052 : .064, spec.pattern === 'stock' ? K(C.base) : ink, { rot: .0, sp: .003, stroke: st });
-      if (spec.pattern !== 'fox') text(word[0], -.455, spec.pattern === 'stock' ? .700 : .782, .046, ink, { rot: spec.pattern === 'stock' ? -.17 : -.10, sp: .002, stroke: st });
-      // number on the nose cheek and the tail
-      text(spec.num, spec.pattern === 'fox' ? -.525 : -.62, .892, .070, spec.pattern === 'hex' ? K(0x0a2350, 0, .3, .2, 0) : spec.pattern === 'royal' ? blk : ink, { rot: .02, stroke: st && spec.pattern !== 'hex' ? st : null }); text(spec.num, .615, .902, .040, spec.pattern === 'hex' ? K(0x0a2350, 0, .3, .2, 0) : ink, { rot: .26, stroke: st && spec.pattern !== 'hex' ? st : null });
-      text('REDLINE BOYS', .145, .178, .020, ink, { sp: .003 }); if (spec.pattern === 'fox') return; text('HALDEN BRAKES', -.30, .640, .0155, ink, { rot: .06, w: 700 }); text('MORO OIL', -.215, .772, .017, dark ? ink : wht, { rot: -.17, w: 800, stroke: null });
+      const pt = spec.pattern, violet = pt === 'stealth' ? K(C.accent, .8, .4, 0, 0) : null, nk = pt === 'hex' ? K(0x0a2350, 0, .3, .2, 0) : pt === 'retro' ? K(C.base, 0, .3, 0, 0) : violet || (pt === 'royal' ? blk : ink), so = st && pt !== 'hex' && pt !== 'retro' && pt !== 'stealth' && pt !== 'slash' ? st : null;
+      text(word[0], pt === 'stealth' ? -.40 : -.005, pt === 'stealth' ? .715 : .722, pt === 'retro' ? .036 : .046, pt === 'retro' ? K(C.accent, 0, .2, .9, 0) : violet || ink, { rot: pt === 'stealth' ? .06 : 0, sp: .003, stroke: so });
+      if (pt !== 'fox') text(spec.num, pt === 'retro' ? -.60 : -.615, pt === 'retro' ? .902 : pt === 'stealth' ? .845 : .880, pt === 'retro' ? .078 : .066, nk, { rot: .02, stroke: so, it: pt !== 'retro' }); if (pt !== 'retro') text(spec.num, .615, .885, .044, nk, { rot: .42, stroke: so });
+      if (pt !== 'retro' && pt !== 'stealth' && pt !== 'slash') { text(word[0], -.285, .140, .034, pt === 'stock' ? wht : ink, { sp: .002, stroke: so }); text('MORO OIL', -.36, .728, .016, ink, { rot: -.05, w: 800 }); }
     });
   }, { srgb: mode < 2 });
-  return { map: sheet(0, 2048), em: sheet(1, 1024), orm: sheet(2, 1024) };
+  return SMALL ? { map: sheet(0, 1024), em: sheet(1, 512), orm: sheet(2, 512) } : { map: sheet(0, 2048), em: sheet(1, 1024), orm: sheet(2, 1024) };
 }
 
 /* ================= materials ================= */
@@ -356,6 +364,126 @@ function buildBike(spec) {
   W.forEach((w, i) => { const q = new THREE.Group(); q.position.set(0, i ? RR : RF, i ? WB : -WB); add(tinted(w.rim, pal, false), S.uber, q); add(w.tyre, S.tyre, q); root.add(q); });
   return { root, spec, tick(t, pulse) { paint.emissiveIntensity = C.glow ? pulse : 0; }, dispose() { for (const t of [T.map, T.em, T.orm]) t.dispose(); paint.dispose(); glass.dispose(); dashM.dispose(); root.traverse(o => { if (o.geometry && !W.some(w => o.geometry === w.tyre)) o.geometry.dispose(); }); } };
 }
+/* ================= bikes on the realistic body (js/realbike.js) ================= */
+const KIT = { // per bike: which body, which parts
+  vanta: { body: 'race', wing: 'model', pipe: 'model', cover: 0, tape: 1 }, toxin: { body: 'race', wing: 'double', pipe: 'high', cover: 0, tape: 1, kick: .10 }, ember: { body: 'race', wing: 'model', pipe: 'stub', cover: 1, tape: 1 },
+  kitsune: { body: 'race', wing: 'swept', pipe: 'high', cover: 0, tape: 1, kick: .13 }, aurum: { body: 'race', wing: 'model', pipe: 'stub', cover: 0, tape: 0 }, glacier: { body: 'race', wing: 'double', pipe: 'model', cover: 1, tape: 1 },
+  ronin: { body: 'naked', wing: '', pipe: 'stub', cover: 0, tape: 1 }, monarch: { body: 'cafe', wing: '', pipe: 'mega', cover: 0, tape: 0, wire: 1 }, spectre: { body: 'stealth', wing: '', pipe: 'none', cover: 1, tape: 1 } };
+const mid = (q, k) => (q.a[k] + q.b[k]) / 2, FZ = -.735, RZ = .735, RY = .295;
+const isRim = q => q.kind === 'metal' && (q.n === 3020 || q.n === 3348), isTyre = q => q.kind === 'rubber' && q.n === 2432;
+const role = q => { // what each piece of the model is
+  if (q.bar && q.kind !== 'tex' && q.kind !== 'glass') return 'bar'; if (isRim(q)) return 'rim'; if (isTyre(q)) return 'tyre'; if (q.kind === 'rubber' && q.n === 729) return 'seat'; if (q.kind === 'glass') return q.n > 1000 && q.b[1] > 1.1 ? 'glass' : 'drop'; if (q.kind === 'glow') return 'red'; if (q.kind === 'tex') return [514, 256, 34].includes(q.n) ? 'tex' : 'drop'; // discs and sprockets stay, the maker's badges do not
+  const y = mid(q, 1), z = mid(q, 2), nosey = z < -.46 && q.a[1] > .66 && q.a[2] < -.60; if (q.n < 300 && q.b[1] < .26 && z < -.28 && q.kind !== 'rubber') return 'belly';
+  if (q.kind === 'paint') return q.n > 100 ? 'paint' : nosey ? 'front' : 'mech';
+  if (q.kind === 'carbon') { if (q.n === 1255 || q.n === 1371) return 'belly'; if (q.n === 349 || q.n === 336) return 'front'; if (q.n === 4369) return 'fender'; if (q.n === 275 || q.n === 274) return 'nose'; if (q.n === 216 || q.n === 212) return 'wing'; if (q.n === 1670 || q.n === 157) return 'hump'; return nosey ? 'front' : 'carbon'; }
+  if (q.kind === 'metal') { if (q.n === 1572 || q.n === 168) return 'frame'; if (q.n === 470) return 'silencer'; if (z > .15 && z < .62 && y > .58 && y < .88 && q.col[0] > .25) return 'frame'; if (q.b[1] - q.a[1] > .4 && z < -.45 && Math.abs(mid(q, 0)) > .07 && q.b[0] - q.a[0] < .1) return 'fork'; }
+  if (q.kind === 'plastic') { if (q.n === 1091) return 'tankside'; if (q.n === 809) return 'tail'; if (q.n === 665) return 'arm'; }
+  if (nosey) return 'front'; // everything behind the nose: ducts, lamps, brackets
+  return 'mech'; };
+const flat = g => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals(); return g; };
+function sideUV(g) { // livery sheet pressed on from the sides, and from above where a panel faces up
+  const p = g.attributes.position, N = g.attributes.normal, n = p.count, uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i += 3) { const L = p.getX(i) + p.getX(i + 1) + p.getX(i + 2) < 0, up = (N.getY(i) + N.getY(i + 1) + N.getY(i + 2)) / 3 > .80; for (let j = i; j < i + 3; j++) { const x = p.getX(j), y = p.getY(j), z = p.getZ(j); if (up) { uv[j * 2] = (z + 1.1) / SX; uv[j * 2 + 1] = 1 - (1536 + (clamp(x, -.318, .318) + .32) / .64 * 512) / UVW; } else { uv[j * 2] = L ? (z + 1.1) / SX : (1.1 - z) / SX; uv[j * 2 + 1] = 1 - ((L ? 0 : 768) + clamp(1.12 - y, .002, .998) * 768) / UVW; } } }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', p); o.setAttribute('normal', N); o.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return o; }
+const bare = g => { g = g.index ? g.toNonIndexed() : g; const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal); return o; };
+const SETS = {}; // shared geometry, by body
+async function pieces() { if (SETS.role) return SETS.role; const all = await parts(), R = {}; for (const q of all) (R[role(q)] ||= []).push(q); return SETS.role = R; }
+const shareGeo = (key, make) => { const g = SETS['g:' + key] ||= make(); g.userData.shared = true; return g; };
+function lamps(R) { const P = []; for (const q of [...(R.front || []), ...(R.mech || [])]) { if (q.kind !== 'plastic' && q.kind !== 'metal') continue; for (let t = 0; t < q.n; t++) { let l = 0; const c = [0, 0, 0]; for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { l += q.col[t * 9 + j * 3 + k]; c[k] += q.pos[t * 9 + j * 3 + k] / 3; } if (l > 4.8 && c[2] < -.72 && c[1] > .69 && c[1] < .77 && Math.abs(c[0]) < .165) for (let j = 0; j < 9; j++) P.push(q.pos[t * 9 + j] + (j % 3 === 2 ? -.001 : 0)); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); return g; }
+const silencer = (B, a, b, r, { key = 'ti', tip = 'black', cone = 0 } = {}) => { const A = V(...a), D = V(...b).sub(A), n = 9, R = [], e = V(...b); for (let i = 0; i <= n; i++) { const t = i / n, k = cone ? lerp(.45, 1.05, t) : [.62, .92, 1, 1, 1, 1, 1, .98, .92, .84][i], c = A.clone().addScaledVector(D, t); R.push([...c.toArray(), r * .92 * k, r * 1.05 * k, 2.6]); }
+  B.add(sharp(loft(R, { seg: 28, sub: 2, cap: false }), .6), key, .2, 1); const k = cone ? 1.05 : .84; B.add(sharp(loft([[...b, r * .94 * k, r * 1.07 * k, 2.6], [...e.clone().addScaledVector(D, .05).toArray(), r * .90 * k, r * 1.03 * k, 2.6]], { seg: 28, sub: 1, cap: false }), .6), tip, .25, .8); B.add(loft([[...e.clone().addScaledVector(D, -.15).toArray(), r * .74 * k, r * .84 * k, 2.6], [...e.clone().addScaledVector(D, .045).toArray(), r * .78 * k, r * .88 * k, 2.6]], { seg: 28, sub: 1 }), 'soot', 1); };
+const paintOf = (spec, T) => { const uShift = { value: new THREE.Color(spec.shift ?? 0) }, uP = { value: spec.shift ? 1 : 0 }, m = new THREE.MeshPhysicalMaterial({ map: T.map, emissiveMap: T.em, emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: T.orm, metalnessMap: T.orm, roughness: 1, metalness: 1, clearcoat: spec.finish === 'matte' ? 0 : 1, clearcoatRoughness: .03, side: THREE.DoubleSide, envMapIntensity: { matte: .8, chrome: 1.55 }[spec.finish] ?? 1.1 });
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uShift, uP }); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uShift; uniform float uP;').replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+    { float pk=texture2D(roughnessMap,vRoughnessMapUv).r*uP, nv=abs(dot(normalize(vNormal),normalize(vViewPosition))); float lu=dot(diffuseColor.rgb,vec3(.3,.5,.2)); diffuseColor.rgb=mix(diffuseColor.rgb,uShift*(.35+lu),pk*smoothstep(.12,.85,1.-nv)*.85); }`); }; m.customProgramCacheKey = () => 'garP'; return m; };
+
+async function realBike(spec) {
+  const R = await pieces(), K = KIT[spec.id], C = spec.col, S = shared(), root = new THREE.Group(), T = livery(spec), paint = paintOf(spec, T), own = [paint], body = K.body, race = body === 'race'; await nap();
+  const std = o => { const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }); own.push(m); return m; };
+  const add = (g, m, cast = true) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = cast; root.add(o); return o; };
+  const warp = K.kick ? v => { const t = Math.max(0, v[2] - .42); v[1] += K.kick * t * t * 2.4 / .5; v[2] += t * .06; } : null, wk = K.kick || 0;
+  const get = (r, o = {}) => shareGeo(r + (o.warp ? wk : ''), () => glue(R[r] || [], o));
+  const metal = S.rmetal ||= Object.assign(R.mech.find(q => q.kind === 'metal').mat, { side: THREE.DoubleSide }), plastic = S.rplastic ||= R.mech.find(q => q.kind === 'plastic').mat;
+  /* running gear, the same on every bike */
+  add(shareGeo('mm', () => glue(R.mech.filter(q => q.kind === 'metal'))), metal); add(shareGeo('mp', () => glue(R.mech.filter(q => q.kind !== 'metal'))), plastic); add(get('tyre'), S.rtyre ||= new THREE.MeshStandardMaterial({ color: 0x101011, roughness: .78 })); await nap();
+  { const up = body === 'naked' ? .055 : 0, m = [add(shareGeo('barm', () => glue(R.bar.filter(q => q.kind === 'metal'))), metal), add(shareGeo('barp', () => glue(R.bar.filter(q => q.kind !== 'metal').map(q => q.kind === 'paint' ? { ...q, col: q.col.map(() => .02) } : q))), plastic)]; for (const o of m) o.position.y = up; } if (body !== 'cafe') add(get('seat'), plastic);
+  add(shareGeo('tex', () => glue(R.tex, { uv: true })), R.tex[0].mat); add(shareGeo('carbon', () => carbonUV(glue(R.carbon, { col: false }))), S.carbon);
+  const rim = std({ color: C.rim, roughness: spec.finish === 'chrome' ? .16 : .3, metalness: .62 }), anod = std({ color: C.anod, roughness: .28, metalness: .8 }), frame = std({ color: spec.id === 'monarch' ? 0x9ea3a8 : spec.id === 'ronin' ? C.accent : C.glow || spec.id === 'aurum' ? new THREE.Color(C.anod).lerp(new THREE.Color(0x1a1b1e), .62) : 0x2c2e32, roughness: .36, metalness: .75 });
+  if (!K.wire) add(get('rim', { col: false }), rim); add(get('frame', { col: false }), frame); add(get('arm', { col: false }), std({ color: spec.id === 'monarch' ? 0x9ea3a8 : 0x24262a, roughness: .34, metalness: .8 })); add(get('fork', { col: false }), std({ color: spec.id === 'vanta' || spec.finish === 'chrome' || spec.id === 'monarch' ? 0xd9a441 : C.anod, roughness: .22, metalness: .85 }));
+  /* panels */
+  const B = new Bin(), P = [], lens = []; let glassG = null;
+  const RACE = ['paint', 'belly', 'fender', 'nose'];
+  if (race) {
+    P.push(shareGeo('race' + wk, () => sideUV(glue(RACE.flatMap(r => R[r]), { col: false, warp })))); add(shareGeo('dark' + wk, () => glue([...R.front, ...R.tankside, ...R.tail], { warp })), plastic); add(shareGeo('hump' + wk, () => carbonUV(glue(R.hump, { col: false, warp }))), S.carbon);
+    glassG = get('glass', { col: false }); add(get('red', { col: false, warp }), S.red, false); lens.push(shareGeo('lamps', () => lamps(R)));
+    if (K.wing) add(shareGeo('wing', () => carbonUV(glue(R.wing, { col: false }))), S.carbon);
+  } else BODIES[body]?.({ R, B, P, add, std, S, spec, C, own, lens, paint, setGlass(g) { glassG = g; } });
+  await nap();
+  /* extra wings */
+  const wings = []; both(s => { if (K.wing === 'double') for (let i = 0; i < 2; i++) wings.push(blade([[s * (.205 + i * .012), .605 - i * .085, -.50 + i * .05, .15, .014, .16], [s * (.285 + i * .012), .600 - i * .085, -.475 + i * .05, .11, .010, .16], [s * (.300 + i * .012), .625 - i * .085, -.462 + i * .05, .05, .005, .1]])); if (K.wing === 'swept') wings.push(blade([[s * .20, .600, -.48, .20, .016, .14], [s * .275, .598, -.44, .15, .012, .14], [s * .325, .645, -.38, .08, .008, .12], [s * .338, .715, -.33, .016, .004, .1]])); });
+  if (wings.length) add(carbonUV(mergeGeometries(wings.map(bare))), S.carbon);
+  /* exhaust */
+  if (K.pipe === 'model') add(get('silencer', { col: false }), std({ color: spec.id === 'vanta' ? 0x8f8880 : 0x3a3c40, roughness: .24, metalness: 1 }));
+  if (K.pipe === 'high') both(s => { B.add(tube([[s * .05, .23, .26], [s * .13, .30, .36], [s * .150, .52, .40], [s * .125, .70, .50], [s * .100, .78, .60]], .021, 14, 40), 'blue', .22, 1); silencer(B, [s * .098, .785, .60], [s * .098, .90, .93], .046, { tip: 'anod' }); });
+  if (K.pipe === 'stub') { silencer(B, [.135, .235, .22], [.215, .300, .56], .064, { tip: 'anod' }); silencer(B, [-.135, .235, .24], [-.20, .285, .52], .050, { tip: 'anod' }); }
+  if (K.pipe === 'mega') both(s => { B.add(tube([[s * .10, .22, .05], [s * .16, .225, .25], [s * .185, .25, .40]], .023, 14, 20), 'chrome', .1, 1); silencer(B, [s * .185, .25, .38], [s * .215, .345, .98], .050, { key: 'chrome', tip: 'chrome', cone: 1 }); });
+  /* wheels: tape line, aero cover, or wire spokes */
+  for (const [z, hw, rear] of [[FZ, .050, 0], [RZ, .090, 1]]) {
+    if (K.tape) both(s => { const g = lathe([[.2145, s * (hw * .92)], [.2215, s * (hw * .93)], [.2225, s * (hw * .90)]], 72, 0, RY, z); (C.glow ? lens : null)?.push && spec.id === 'spectre' ? P.neon = [...(P.neon || []), bare(g)] : B.add(g, 'pin', .35, .1); });
+    if (K.cover && rear) both(s => { B.add(lathe([[.040, s * (hw * .95)], [.10, s * (hw * 1.02)], [.17, s * (hw * .98)], [.209, s * (hw * .84)]], 72, 0, RY, z), 'cover', .34, .55); for (let i = 0; i < 5; i++) { const a = i / 5 * 2 * PI; B.add(sharp(rbox(.004, .115, .012, s * hw * 1.0, 0, 0, 0, 0, 0, .002).translate(0, .125, 0).applyMatrix4(new THREE.Matrix4().makeRotationX(a)).translate(0, RY, z), .5), 'pin', .3, .2); } });
+    if (K.wire) { B.add(sharp(lathe([[.226, -hw * .80], [.214, -hw * .78], [.206, -hw * .5], [.200, 0], [.206, hw * .5], [.214, hw * .78], [.226, hw * .80]], 72, 0, RY, z), .5), 'rim', .16, .95); B.add(sharp(lathe([[.012, -hw * .8], [.034, -hw * .8], [.036, -hw * .55], [.024, -hw * .4], [.024, hw * .4], [.036, hw * .55], [.034, hw * .8], [.012, hw * .8]], 36, 0, RY, z), .5), 'chrome', .15, 1); for (let i = 0; i < 40; i++) { const s = i & 1 ? 1 : -1, a = i / 40 * 2 * PI, b = a + (i & 2 ? .42 : -.42); B.add(rod([s * hw * .52, RY + Math.cos(a) * .034, z + Math.sin(a) * .034], [s * hw * .12, RY + Math.cos(b) * .204, z + Math.sin(b) * .204], .0019, .0019, 5), 'chrome', .15, 1); } } }
+  /* put it together */
+  const pal = { rim: C.rim, pin: C.accent, anod: C.anod, cover: spec.id === 'glacier' ? 0xe8f0f5 : 0x141518, chrome: 0xd4d7da, lens: 0x050608, amber: 0xc85a0c, leather: 0x9a5426, tan: 0x6d3614, cream: 0xf3ead2, brass: 0xc99a4b };
+  if (P.length) add(P.length > 1 ? mergeGeometries(P) : P[0], paint); if (B.g.length) add(tinted(B.done(), pal), S.uber);
+  if (P.neon) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(C.glow || C.accent).multiplyScalar(2.6), side: THREE.DoubleSide }); own.push(m); add(mergeGeometries(P.neon), m, false); }
+  for (const g of lens) add(g, S.lens, false);
+  if (glassG) { const m = new THREE.MeshPhysicalMaterial({ color: spec.screen, roughness: .04, transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.5 }); own.push(m); const o = add(glassG, m, false); o.renderOrder = 3; }
+  return { root, spec, tick(t, pulse) { paint.emissiveIntensity = C.glow ? pulse : 0; }, dispose() { for (const t of [T.map, T.em, T.orm]) t.dispose(); for (const m of own) m.dispose(); root.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); } };
+}
+/* bodies of our own on the same frame */
+const FACET = pts => (...T) => { const p = new Float32Array(T.length * 18); let i = 0; for (const s of [1, -1]) for (const t of T) for (const k of s > 0 ? t : [t[0], t[2], t[1]]) { const q = pts[k]; p[i++] = q[0] * s; p[i++] = q[1]; p[i++] = q[2]; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.computeVertexNormals(); return g; };
+const BODIES = {
+  naked({ R, B, P, add, S, C, lens, setGlass, spec }) {
+    P.push(shareGeo('naked', () => { const L = [sideUV(glue([...R.paint.filter(q => q.n > 300 && q.n < 1000), ...R.fender], { col: false }))], w = (z, y) => .150 + .062 * smooth(-.52, -.18, z) + .02 * smooth(.92, .74, y);
+      both(s => { L.push(sideUV(bare(panel([[-.545, .800, .01], [-.40, .905], [-.235, .885], [-.115, .790, .01], [-.215, .690], [-.365, .610, .01], [-.415, .700]], s, { w, off: 0, thick: .016, r: .016, relief: (z, y) => -.014 * smooth(.0, .05, .80 - y + (z + .3) * .3) })))); L.push(sideUV(bare(panel([[-.36, .235, .01], [-.14, .262], [.10, .215], [.30, .200, .01], [.20, .135], [-.22, .125], [-.34, .165]], s, { w: (z, y) => .10 + .06 * smooth(.12, .24, y), off: 0, thick: .012, r: .014 })))); });
+      // lamp housing: a small folded mask between the fork legs
+      const Q = [[0, .955, -.560], [.070, .950, -.555], [.118, .900, -.540], [.128, .845, -.545], [.080, .770, -.585], [0, .752, -.600], [0, .925, -.655], [.050, .915, -.655], [.096, .872, -.640], [.092, .842, -.645], [.050, .800, -.665], [0, .790, -.672], [0, .868, -.690], [.085, .862, -.655]];
+      L.push(sideUV(FACET(Q)([0, 6, 7], [0, 7, 1], [1, 7, 8], [1, 8, 2], [2, 8, 9], [2, 9, 3], [3, 9, 10], [3, 10, 4], [4, 10, 11], [4, 11, 5], [6, 12, 7], [7, 12, 8], [10, 12, 11]))); return mergeGeometries(L.map(g => g)); }));
+    const Q2 = { a: [0, .868, -.6905], b: [.096, .872, -.6405], c: [.092, .842, -.6455], d: [.050, .802, -.6655], e: [0, .820, -.6815] }; lens.push(FACET(Q2)(['a', 'b', 'c'], ['a', 'c', 'e'])); B.add(FACET(Q2)(['e', 'c', 'd']), 'lens', .06, 0);
+    add(shareGeo('nakedDark', () => glue([...R.tankside, ...R.tail])), S.rplastic); add(shareGeo('hump0', () => carbonUV(glue(R.hump, { col: false }))), S.carbon); add(shareGeo('red0', () => glue(R.red, { col: false })), S.red, false);
+    both(s => { B.add(rod([s * .10, .87, -.50], [s * .10, .87, -.56], .010), 'dark', .4, .7); B.add(tube([[s * .06, .74, -.52], [s * .13, .68, -.44], [s * .15, .60, -.36]], .006, 8), 'wire', .5, .1); B.add(rod([s * .215, .52, -.21], [s * .262, .52, -.21], .020, .017), 'anod', .3, .8); });
+    B.add(sharp(rbox(.135, .070, .018, 0, 1.055, -.525, -.6, 0, 0, .008), .5), 'black', .35, .2); B.add(rbox(.118, .054, .003, 0, 1.0605, -.5165, -.6, 0, 0, .001), C.accent, .4, 0); B.add(rod([0, .95, -.50], [0, 1.04, -.53], .009), 'dark', .4, .6);
+    const p = V(), g = grid((u, v) => { const a = (u - .5) * 1.9, r = lerp(.080, .105, v); return V(Math.sin(a) * r, lerp(.955, 1.075, v), -.575 - (Math.cos(a) - .55) * .10 + v * .055); }, 18, 8, V(0, 1, -.5)); setGlass(g);
+  },
+  cafe({ R, B, P, add, S, own, setGlass }) {
+    P.push(shareGeo('cafe', () => { const L = [sideUV(glue([...R.paint.filter(q => q.n > 300 && q.n < 1000 && q.b[2] < .4), ...R.tankside, ...R.fender], { col: false, warp: v => { if (v[2] > .20) v[1] = Math.min(v[1], .845); } }))];
+      L.push(sideUV(bare(sharp(loft([[0, .872, -.795, .098, .098, 2.1], [0, .882, -.750, .124, .120, 2.1], [0, .898, -.660, .150, .140, 2.2], [0, .908, -.560, .166, .146, 2.3], [0, .912, -.470, .172, .140, 2.4]], { seg: 40, sub: 5, cap: false }), .6))));
+      L.push(sideUV(bare(sharp(loft([[0, .905, .600, .098, .040, 2.6], [0, .925, .650, .104, .060, 2.4], [0, .930, .720, .098, .058, 2.3], [0, .925, .790, .076, .046, 2.2], [0, .915, .835, .040, .026, 2.1]], { seg: 32, sub: 5 }), .7)))); return mergeGeometries(L); }));
+    // round lamp in a polished ring
+    B.add(sharp(new THREE.LatheGeometry([[.088, -.010], [.101, -.006], [.104, .006], [.100, .016], [.090, .018]].map(p => new THREE.Vector2(...p)), 56), .5).rotateX(-PI / 2).translate(0, .872, -.795), 'chrome', .08, 1);
+    { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 1.08, .92) }); own.push(m); add(bare(new THREE.SphereGeometry(.092, 36, 10, 0, 2 * PI, 0, .62).scale(1, .55, 1).rotateX(-PI / 2).scale(1.62, 1.62, 1).translate(0, .872, -.757)), m, false); B.add(new THREE.TorusGeometry(.030, .0022, 6, 32).translate(0, .872, -.8125), 'chrome', .1, 1); } B.add(new THREE.TorusGeometry(.050, .003, 6, 40).translate(0, .872, -.812), 'chrome', .1, 1); B.add(rbox(.176, .004, .004, 0, .872, -.809, 0, 0, 0, .001), 'black', .4);
+    // tan leather seat with stitched ribs, bum stop, little round tail lamp
+    B.add(loft([[0, .826, .185, .070, .024, 2.8], [0, .842, .27, .108, .030, 3], [0, .858, .40, .122, .034, 3], [0, .880, .53, .118, .036, 3], [0, .910, .600, .106, .038, 3], [0, .942, .640, .090, .030, 2.8]], { seg: 32, sub: 6 }), 'leather', .58, 0); for (let i = 0; i < 9; i++) { const z = .26 + i * .037, y = .874 + (z - .26) * .135; B.add(tube([[-.108, y - .017, z], [-.05, y + .0015, z], [0, y + .003, z], [.05, y + .0015, z], [.108, y - .017, z]], .0030, 6), 'tan', .6); }
+    B.add(sharp(new THREE.CylinderGeometry(.034, .034, .018, 32).rotateX(PI / 2).translate(0, .915, .842), .5), 'chrome', .1, 1); add(bare(new THREE.CircleGeometry(.028, 28).translate(0, .915, .8525)), S.red, false);
+    // leather strap over the tank, filler cap, twin clocks, brass
+    { const P1 = [], y = z => z < -.02 ? 1.026 - (z + .02) ** 2 * 1.1 : 1.026 - (z + .02) ** 2 * 2.6; for (let i = 0; i <= 14; i++) { const z = lerp(-.30, .16, i / 14); P1.push([z, y(z)]); } B.add(grid((u, v) => { const i = v * 14, k = Math.min(13, i | 0), t = i - k; return V((u - .5) * .042, lerp(P1[k][1], P1[k + 1][1], t) - Math.abs(u - .5) * .004, lerp(P1[k][0], P1[k + 1][0], t)); }, 4, 28, V(0, .5, -.05)), 'leather', .55, 0); B.add(rbox(.054, .006, .030, 0, 1.031, .03, .12, 0, 0, .002), 'brass', .2, 1); }
+    both(s => { B.add(sharp(new THREE.CylinderGeometry(.044, .040, .040, 40), .5).rotateX(.75).translate(s * .052, 1.040, -.500), 'chrome', .1, 1); B.add(new THREE.CylinderGeometry(.038, .038, .002, 40).rotateX(.75).translate(s * .052, 1.0550, -.4860), 'cream', .4, 0); B.add(rbox(.003, .003, .030, 0, 0, -.010, 0, 0, 0, .001).rotateY(s * .8).rotateX(.75).translate(s * .052, 1.0565, -.4845), 0xb01212, .4); });
+    const g = grid((u, v) => { const a = (u - .5) * PI * .98, r = lerp(.142, .105, v * v), z0 = lerp(-.66, -.52, v); return V(Math.sin(a) * r, lerp(1.018, 1.135, Math.sin(v * PI / 2)) - (1 - Math.cos(a)) * .035, z0 + (1 - Math.cos(a)) * .11); }, 28, 12, V(0, 1, -.5)); setGlass(g);
+  },
+  stealth({ R, B, P, add, S, lens, setGlass }) {
+    const Q = { N0: [0, .748, -.905], N1: [0, .880, -.790], N2: [0, .985, -.655], C1: [.088, .845, -.805], C2: [.165, .965, -.62], C3: [.190, 1.000, -.455], S1: [.158, .768, -.800], S2: [.262, .815, -.52], S3: [.228, .792, -.20], S4: [.216, .742, .07], L1: [.095, .690, -.835], L2: [.222, .640, -.60], L3: [.288, .600, -.32], L4: [.236, .655, -.02], B1: [.190, .430, -.46], B2: [.275, .350, -.20], B3: [.236, .385, .06], K1: [.120, .165, -.36], K2: [.170, .145, .02], K3: [.120, .215, .36], V1: [.250, .52, .02],
+      T0: [0, .960, -.37], T1: [.120, .935, -.37], T2: [.200, .845, -.32], T3: [0, 1.030, -.14], T4: [.125, 1.000, -.15], T5: [.208, .880, -.08], T6: [0, .965, .10], T7: [.090, .940, .10], T8: [.150, .825, .11], T9: [0, .862, .23], T10: [.062, .845, .23], T11: [.095, .775, .21], T12: [.214, .752, -.24], T13: [.186, .735, .06],
+      U0: [0, .880, .43], U1: [.105, .872, .42], U2: [.158, .815, .42], U3: [.090, .770, .44], U4: [0, .985, .66], U5: [.085, .965, .66], U6: [.128, .905, .64], U7: [.060, .865, .66], U8: [0, 1.085, 1.02], U9: [.050, 1.075, .98], U10: [.012, 1.050, .99] };
+    const F = FACET(Q); P.push(shareGeo('stealth', () => mergeGeometries([sideUV(glue(R.fender, { col: false })), sideUV(F(['N0', 'N1', 'C1'], ['N1', 'N2', 'C2'], ['N1', 'C2', 'C1'], ['N2', 'C3', 'C2'], ['N0', 'C1', 'S1'], ['C1', 'C2', 'S2'], ['C1', 'S2', 'S1'], ['C2', 'C3', 'S2'], ['C3', 'S3', 'S2'], ['S1', 'S2', 'L2'], ['S1', 'L2', 'L1'], ['S2', 'S3', 'L3'], ['S2', 'L3', 'L2'], ['S3', 'S4', 'L4'], ['S3', 'L4', 'L3'], ['L2', 'L3', 'B1'], ['L3', 'B2', 'B1'], ['L3', 'L4', 'V1'], ['L3', 'V1', 'B2'], ['V1', 'B3', 'B2'], ['B1', 'B2', 'K1'], ['B2', 'K2', 'K1'], ['B2', 'B3', 'K2'], ['B3', 'K3', 'K2'],
+      ['T0', 'T1', 'T4'], ['T0', 'T4', 'T3'], ['T1', 'T2', 'T5'], ['T1', 'T5', 'T4'], ['T3', 'T4', 'T7'], ['T3', 'T7', 'T6'], ['T4', 'T5', 'T8'], ['T4', 'T8', 'T7'], ['T6', 'T7', 'T10'], ['T6', 'T10', 'T9'], ['T7', 'T8', 'T11'], ['T7', 'T11', 'T10'], ['T2', 'T12', 'T5'], ['T12', 'T13', 'T5'], ['T5', 'T13', 'T8'],
+      ['U0', 'U1', 'U5'], ['U0', 'U5', 'U4'], ['U1', 'U2', 'U6'], ['U1', 'U6', 'U5'], ['U2', 'U3', 'U7'], ['U2', 'U7', 'U6'], ['U4', 'U5', 'U9'], ['U4', 'U9', 'U8'], ['U5', 'U6', 'U9'], ['U6', 'U7', 'U10'], ['U6', 'U10', 'U9'], ['U9', 'U10', 'U8']))])));
+    B.add(F(['N0', 'S1', 'L1']), 'black', .5, .2); add(shareGeo('stealthDark', () => glue(R.tankside.concat(R.tail), { warp: v => { v[0] *= .90; if (v[2] < .3) v[1] -= .012; else v[1] -= .03; } })), S.rplastic);
+    const line = (r, ...k) => both(s => (P.neon ||= []).push(bare(mergeGeometries(k.slice(1).map((e, i) => { const a = Q[k[i]], b = Q[e], o = .003; return rod([s * (a[0] + o), a[1], a[2]], [s * (b[0] + o), b[1], b[2]], r, r, 6); }))))); line(.0024, 'S1', 'S2', 'S3', 'S4'); line(.0020, 'K1', 'K2', 'K3'); line(.0018, 'C1', 'C2', 'C3'); line(.0018, 'T2', 'T5', 'T8'); line(.0024, 'U2', 'U6', 'U9');
+    both(s => { lens.push(bare(rod([s * .045, .738, -.892], [s * .150, .764, -.810], .0046, .0042, 6)), bare(rod([s * .094, .708, -.846], [s * .176, .722, -.740], .0028, .0026, 6))); });
+    add(FACET({ a: [0, 1.074, 1.018], b: [.046, 1.064, .985], c: [.012, 1.054, .995] })(['a', 'b', 'c']), S.red, false); { const q = []; both(s => q.push(bare(rod([s * .012, 1.070, 1.012], [s * .118, .930, .720], .0035, .0035, 6)))); add(mergeGeometries(q), S.red, false); }
+    both(s => { B.add(sharp(blade([[s * .235, .735, -.70, .16, .012, .12], [s * .330, .700, -.62, .10, .008, .12], [s * .352, .620, -.575, .05, .004, .1]]), .3), 'black', .35, .4); B.add(sharp(blade([[s * .205, .28, -.12, .20, .010, 0], [s * .275, .262, -.05, .10, .006, 0], [s * .285, .300, -.02, .03, .003, 0]]), .3), 'black', .35, .4); });
+    setGlass(FACET({ a: [0, .992, -.655], b: [.163, .968, -.618], c: [.186, 1.004, -.455], d: [.112, 1.105, -.400], e: [0, 1.135, -.430] })(['a', 'b', 'd'], ['a', 'd', 'e'], ['b', 'c', 'd']));
+  },
+};
 // imported model: spec.model = 'path.glb'. Parts are recognised by material name (paint, carbon, glass, glow); anything else keeps its own look.
 async function importBike(spec) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); const G = await new GLTFLoader().register(p => { p.textureLoader = new THREE.TextureLoader(); return { name: 'img' }; }).loadAsync(new URL('../' + spec.model, import.meta.url).href), root = new THREE.Group(), m = G.scene; m.rotation.y = spec.modelYaw || 0; root.add(m); root.updateMatrixWorld(true);
@@ -461,10 +589,10 @@ function chain(renderer) {
 
 /* ================= module ================= */
 export async function create(ctx) {
-  const { renderer, state } = ctx, canvas = renderer.domElement; let G = null, isOpen = false, cur = null, want = null, tr = 1, swapped = true, yaw = 2.32, yv = .16, drag = null, pitch = .13, pitchV = .13, zoom = 1, T = 0, busy = null, saved = null; const cache = new Map();
+  const { renderer, state } = ctx, canvas = renderer.domElement; SMALL = !!ctx.mobile; let G = null, isOpen = false, cur = null, want = null, tr = 1, swapped = true, yaw = 2.32, yv = .16, drag = null, pitch = .13, pitchV = .13, zoom = 1, T = 0, busy = null, saved = null; const cache = new Map();
   const ready = async b => { // compile an imported bike's materials off the main thread, so showing it does not freeze the picture
     const rt = renderer.getRenderTarget(), tm = renderer.toneMapping; renderer.setRenderTarget(G.post.rt); renderer.toneMapping = THREE.NoToneMapping; const p = renderer.compileAsync(b.root, G.cam, G.scene); renderer.setRenderTarget(rt); renderer.toneMapping = tm; await p; await nap(); b.root.traverse(o => { if (o.material?.map) renderer.initTexture(o.material.map); }); await nap(); };
-  const get = async spec => { let b = cache.get(spec.id); if (!b) { if (spec.model) { try { b = await importBike(spec); await ready(b); } catch (e) { console.error('[garage] model', spec.model, e); b = buildBike(spec); } } else b = buildBike(spec); cache.set(spec.id, b); } return b; };
+  const get = async spec => { let b = cache.get(spec.id); if (!b) { if (spec.model) { try { b = await importBike(spec); await ready(b); } catch (e) { console.error('[garage] model', spec.model, e); b = buildBike(spec); } } else try { b = await realBike(spec); } catch (e) { console.error('[garage]', spec.id, e); b = buildBike(spec); } cache.set(spec.id, b); } return b; };
   async function setup() {
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1.6, .1, 40), table = new THREE.Group(); scene.add(table); scene.background = new THREE.Color(0x07080a); scene.fog = new THREE.FogExp2(0x0b0d11, .035);
     scene.environment = environment(renderer); await nap(); const room = workshop(scene); await nap(); const { f, U } = floorMesh(); scene.add(f);
@@ -474,7 +602,7 @@ export async function create(ctx) {
   }
   const accent = s => new THREE.Color(s.col.glow || s.col.base).lerp(new THREE.Color(0xffffff), s.col.glow ? .0 : .05);
   function show(b) { if (cur) G.table.remove(cur.root); cur = b; G.table.add(b.root); G.accT.copy(accent(b.spec)); const g = b.spec.col.glow; G.under.color.set(g || 0xffffff); G.under.intensity = g ? 2.6 : 0; G.glowT = g ? new THREE.Color(g) : new THREE.Color(0); }
-  async function select(spec) { want = spec; if (!G || busy) return; if (cur?.spec === spec && tr >= 1) return; if (tr >= .42) tr = .36 * (1 - clamp((tr - .42) / .53, 0, 1)); swapped = false; G.next = null; busy = true; if (spec.model && !cache.has(spec.id)) api.on?.('load', spec); const b = await get(spec); busy = null; api.on?.('shown', spec); if (!isOpen) return; if (want !== spec) return select(want); G.next = b; }
+  async function select(spec) { want = spec; if (!G || busy) return; if (cur?.spec === spec && tr >= 1) return; if (tr >= .42) tr = .36 * (1 - clamp((tr - .42) / .53, 0, 1)); swapped = false; G.next = null; busy = true; if (spec.model && !cache.has(spec.id)) api.on?.('load', spec); const b = await get(spec); busy = null; api.on?.('shown', spec); if (!isOpen) return; if (want !== spec) return select(want); G.next = b; if (SMALL) for (const [k, o] of cache) if (cache.size > 3 && o !== b && o !== cur) { o.dispose(); cache.delete(k); } }
   const upload = b => { const seen = new Set(); b.root.traverse(o => { for (const t of ['map', 'emissiveMap', 'roughnessMap']) { const q = o.material?.[t]; if (q && !seen.has(q)) { seen.add(q); renderer.initTexture(q); } } }); };
 
   const at = e => ctx.view?.rot ? [e.clientY, -e.clientX] : [e.clientX, e.clientY]; // along the picture, also when it lies on its side
@@ -502,7 +630,7 @@ export async function create(ctx) {
   const api = {
     render, on: null,
     async open() { const t0 = performance.now(); canvas.style.cursor = 'grab'; await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); }); if (!G) await setup(); // all painted bikes are made now, behind the loading screen, so looking through them never stutters; an imported model waits until it is picked
-      for (const q of ctx.bikes.BIKES) if (!q.model && !cache.has(q.id)) { await nap(); upload(await get(q)); }
+      if (!SMALL) for (const q of ctx.bikes.BIKES) if (!q.model && !cache.has(q.id)) { await nap(); upload(await get(q)); }
       const b = await get(state.bike); if (state.phase !== 'garage') return; want = state.bike; upload(b); for (const k of cache.values()) if (k !== b) { show(k); isOpen = true; tr = 1; G.U.uLit.value = 0; render(0, state); isOpen = false; await nap(); if (state.phase !== 'garage') return; } show(b); G.acc.copy(G.accT); tr = .42; swapped = true; yaw = 2.32; yv = .16; zoom = 1; isOpen = true; render(1 / 60, state); G.ms = Math.round(performance.now() - t0); api.on?.('open', state.bike); },
     close() { isOpen = false; canvas.style.cursor = ''; drag = null; G?.post.free(); for (const [k, b] of cache) if (b !== cur) { b.dispose(); cache.delete(k); } },
     select, info: () => ({ ms: G?.ms, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, cached: [...cache.keys()] }), debug(o) { if (o.G) return G; if (o.yaw !== undefined) { yaw = o.yaw; yv = .16; } if (o.pitch !== undefined) pitch = pitchV = o.pitch; if (o.zoom) zoom = o.zoom; tr = 1; },

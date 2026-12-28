@@ -1,6 +1,6 @@
 # Redline Boys
 
-A first-person superbike game that runs in the browser. One helmet cam, seven bikes, live traffic, 48 km of road through 13 areas, by day, at dusk or at night.
+A first-person superbike game that runs in the browser. One helmet cam, ten bikes, live traffic, 48 km of road through 13 areas, by day, at dusk or at night.
 
 ![Beach road by day](docs/miami-beach-day.jpg)
 
@@ -48,6 +48,6 @@ python3 -m http.server 8000
 
 [three.js](https://threejs.org), Web Audio and [PeerJS](https://peerjs.com). The bikes, city, traffic and sounds are generated in code, except one model:
 
-- [“BMW S1000 RR”](https://sketchfab.com/3d-models/bmw-s1000-rr-1873aed292d6465694119bd81860a0c2) by [VTX](https://sketchfab.com/VTX_car), [CC BY-NC-SA 4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/), simplified for this game. Files in `models/` keep that license: credit the maker, no commercial use.
+- [“BMW S1000 RR”](https://sketchfab.com/3d-models/bmw-s1000-rr-1873aed292d6465694119bd81860a0c2) by [VTX](https://sketchfab.com/VTX_car), [CC BY-NC-SA 4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/), simplified for this game. In the garage the other nine bikes are built from the same model, with their own panels, paint and parts. Files in `models/` keep that license: credit the maker, no commercial use.
 
 This is a fan project and is not connected to any bike maker.

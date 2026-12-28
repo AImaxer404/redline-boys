@@ -151,7 +151,7 @@ const CSS = `
  .panel{justify-content:flex-start}.panel h1{font-size:62px}.panel h1 span{display:inline}.panel h1 span+span{margin-left:.18em}.panel h2{font-size:58px}
  .lede{margin-top:8px;font-size:16px}.opts{margin-top:11px}.opts legend{margin-bottom:4px}.opts span{padding:7px 12px 6px}.opts small{display:none}#ui .cta{margin-top:12px;height:50px}#ui .sec{height:42px}.keys{margin-top:12px}.foot{margin-top:6px}.stats{margin-top:12px;font-size:17px}.stats dt,.stats dd{padding:5px 0}
  #ui .gb,.two{margin-top:11px}#ui .gb{height:42px}.gb small{display:none}
- .panel.gar{justify-content:flex-end}.gar>*{width:min(310px,38%)}.panel.gar h2{font-size:44px;margin-top:0;width:min(310px,38%)}.gar .gnum{display:none}.gar .lede{min-height:0;font-size:15px;line-height:1.2;margin-top:6px}.gst{margin-top:10px;gap:5px 12px;font-size:14px;line-height:1.15}.gst dd{height:5px}.gsel{margin-top:10px}#ui .gth button{height:40px}.gtk{margin-top:13px}#ui .garr{width:42px;height:46px}#ui .gtk .cta{height:46px;font-size:27px;padding:0 14px}.gcred{margin-top:6px;font-size:12px}
+ .panel.gar{justify-content:flex-end}.gar>*{width:min(310px,38%)}.panel.gar h2{font-size:44px;margin-top:0;width:min(310px,38%)}.gar .gnum{display:none}.gar .lede{min-height:0;font-size:15px;line-height:1.2;margin-top:6px}.gst{margin-top:10px;gap:5px 12px;font-size:14px;line-height:1.15}.gst dd{height:5px}.gsel{margin-top:10px}#ui .gth button{height:40px}.gtk{margin-top:13px}#ui .garr{width:42px;height:46px}#ui .gtk .cta{height:46px;font-size:27px;padding:0 14px}.gar .gcred{margin-top:6px;font-size:11.5px;white-space:nowrap;width:auto}
 }
 #ui.coarse .keys,#ui.coarse .cta kbd{display:none}
 @media (prefers-reduced-motion:reduce){#ui *{transition-duration:.01s!important}.rec::before{animation:none}.flash{display:none}}
@@ -274,7 +274,7 @@ export async function create(ctx) {
   const thumbs = BK.map(b => { const t = document.createElement('button'); t.dataset.a = 'gPick'; t.dataset.id = b.id; t.setAttribute('aria-label', b.name); t.title = b.name; paint(t, b); E.gThumbs.append(t); return t; });
   function current() { text('gCur', state.bike.name); paint(E.gSw, state.bike); }
   function card(b) {
-    look = b; text('gNum', 'No. ' + b.num); text('gName', b.name); text('gTag', b.tag); E.gCred.hidden = !b.credit; E.gCred.replaceChildren(...(b.credit ? [['3D model: '], ...b.credit] : []).map(([s, href]) => { if (!href) return s; const a = document.createElement('a'); a.textContent = s; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.style.cssText = 'color:inherit;text-underline-offset:2px;pointer-events:auto'; return a; }));
+    look = b; text('gNum', 'No. ' + b.num); text('gName', b.name); text('gTag', b.tag); E.gCred.hidden = !b.credit; E.gCred.replaceChildren(...(b.credit ? [...(b.model ? [['3D model: ']] : []), ...b.credit] : []).map(([s, href]) => { if (!href) return s; const a = document.createElement('a'); a.textContent = s; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.style.cssText = 'color:inherit;text-underline-offset:2px;pointer-events:auto'; return a; }));
     for (const [e, k] of [['gTop', 'top'], ['gAcc', 'acc'], ['gTurn', 'turn'], ['gBrake', 'brake']]) E[e].style.transform = `scaleX(${clamp((b.stat[k] - .86) / .28, .08, 1)})`;
     thumbs.forEach((t, i) => t.setAttribute('aria-current', BK[i] === b));
   }

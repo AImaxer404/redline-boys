@@ -2,4 +2,5 @@ s1000rr.glb and s1000rr-ride.glb are simplified versions of:
 "BMW S1000 RR" (https://sketchfab.com/3d-models/bmw-s1000-rr-1873aed292d6465694119bd81860a0c2) by VTX (https://sketchfab.com/VTX_car)
 License: CC BY-NC-SA 4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)
 Changes: hidden parts and gauges removed, meshes simplified, materials merged, handlebars re-set to fit the rider.
+In the garage (js/realbike.js, js/garage.js) the other bikes are built from the same model: badges removed, panels repainted, replaced and reshaped.
 Non-commercial use only. These two files are shared under the same license.

@@ -147,7 +147,7 @@ function gloveMaterial(acc) {
 attribute vec3 aRest; attribute vec4 aFin; attribute vec3 color; varying vec3 vRest, vRN, vC; varying vec4 vFin;`).replace('#include <begin_vertex>', `#include <begin_vertex>
 vRest=aRest; vFin=aFin; vC=color; vRN=normal;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform sampler2D tGrain; uniform vec3 uStitch,uMark; uniform vec4 uPlate; varying vec3 vRest, vRN, vC; varying vec4 vFin; float gH=0., gR=.5, gStitch=0.;
+uniform sampler2D tGrain; uniform vec3 uStitch,uMark,uHide; uniform vec4 uPlate; varying vec3 vRest, vRN, vC; varying vec4 vFin; float gH=0., gR=.5, gStitch=0.;
 float ln(float d,float w){ d/=w; return exp(-d*d); }
 void seam(float d,float along,float m){ gH-=.0011*ln(d,.0011)*m; float a=abs(d); gH+=.0007*ln(a-.0034,.0018)*m; gStitch=max(gStitch,m*smoothstep(.0007,.0003,abs(a-.0030))*smoothstep(.14,.22,abs(fract(along/.0046)-.5))); }`)
       .replace('#include <color_fragment>', `{
@@ -155,7 +155,7 @@ void seam(float d,float along,float m){ gH-=.0011*ln(d,.0011)*m; float a=abs(d);
  float wear=texture2D(tGrain,vRest.xz*9.+vRest.y*4.).g; vec3 alb; float K=vFin.w;
  if(K<.5){ // leather
   float fm=vFin.z, up=smoothstep(.0,.5,normalize(vRN).y);
-  gH+=g.x*.00011; alb=vec3(.0105,.0108,.012)*(.75+.5*wear); gR=.30+.14*wear+(1.-g.x)*.16;
+  gH+=g.x*.00011; alb=uHide*(.75+.5*wear); gR=.30+.14*wear+(1.-g.x)*.16;
   float L=abs(vFin.x), A=vFin.y;                      // A = metres past the PIP joint
   seam(L-.0078,A,fm); seam(A+.0125,vFin.x,fm*step(L,.0078)); seam(A-.0145,vFin.x,fm*step(L,.0078));
   float acc=fm*smoothstep(.0,.002,A+.029)*smoothstep(-.0145,-.0165,A)*smoothstep(.0085,.0070,L); gH+=.0009*sin(A*2100.)*acc; gR=mix(gR,.62,acc*.6);
@@ -226,7 +226,7 @@ export async function create(ctx) {
     for (let j = 0; j < 30; j++) for (let i = 0; i < 20; i++) { const a = b + i + j * 21, c = a + 21; sd < 0 ? GK.idx.push(a, a + 1, c + 1, a, c + 1, c) : GK.idx.push(a, c + 1, a + 1, a, c, c + 1); } }
 
   /* ---- materials ---- */
-  const acc = { uStitch: { value: new THREE.Vector3(.055, .055, .06) }, uMark: { value: new THREE.Vector3(.36, .37, .39) }, uPlate: { value: new THREE.Vector4(0, 0, 0, 0) } }, glove = gloveMaterial(acc), time = { value: 0 }, wind = { value: 0 };
+  const acc = { uStitch: { value: new THREE.Vector3(.055, .055, .06) }, uMark: { value: new THREE.Vector3(.36, .37, .39) }, uPlate: { value: new THREE.Vector4(0, 0, 0, 0) }, uHide: { value: new THREE.Vector3(.0105, .0108, .012) } }, glove = gloveMaterial(acc), time = { value: 0 }, wind = { value: 0 };
   const TAU = Math.PI * 2, weave = heightNormal(128, 128, (u, v) => { const a = Math.sin(u * TAU * 16) * Math.sin(v * TAU * 16) > 0; return (a ? Math.abs(Math.sin(u * TAU * 16)) : Math.abs(Math.sin(v * TAU * 16))) * .5; }, 1.1);
   const cloth = heightNormal(256, 256, (u, v) => { const c = Math.sin((v * 2 + u) * TAU + 1.8 * Math.sin(u * TAU + 1) + 1.4 * Math.sin((v - u * 2) * TAU)); return c * 1.1 + (hash(u * 256 | 0, v * 256 | 0, 3) - .5) * .30 + Math.sin((u + v) * TAU * 64) * .07; }, 1.0);
   weave.repeat.set(4, 3); cloth.repeat.set(1, 1);
@@ -270,10 +270,11 @@ export async function create(ctx) {
       const bm = S.sk.boneMatrices; for (let i = 0; i < 16; i++) mm.multiplyMatrices(mInv, b[i].matrixWorld).multiply(inv[i]).toArray(bm, i * 16); mm.multiplyMatrices(mF, inv[16]).toArray(bm, 256); mm.multiplyMatrices(mU, inv[17]).toArray(bm, 272); S.sk.boneTexture.needsUpdate = true;
     }
   }
-  const suit = [orange.color.clone(), orange.sheenColor.clone(), jacket.color.clone()], tc = new THREE.Color(), SUIT = { // cuff, plate, plate mix, jacket
+  const suit = [orange.color.clone(), orange.sheenColor.clone(), jacket.color.clone()], tc = new THREE.Color(), SUIT = { // cuff, plate, plate mix, jacket, leather of the glove
+    slash: [0x2b2e33, 0xff6a00, .75, 0x17191c], retro: [0x7a5a38, 0x55301a, .85, 0x2a1a10, 0x74441f], stealth: [0x14151b, 0x2a2340, .6, 0x08080c],
     scales: [0x5a14c8, 0x3f9a10, .55, 0x0b0713], lava: [0xe03a06, 0x1a1a1c, .4, 0x0c0b0b], fox: [0x0fb4dc, 0xe0348f, .75, 0x140a1c], royal: [0x0c0c0e, 0xd99a24, .8, 0x0c0b0a], hex: [0xdfeaf2, 0x2a8ce0, .7, 0x16304c] };
   function setBike(S) {
-    const L = SUIT[S.pattern], v = (u, c, k = 1) => u.value.set(c.r * k, c.g * k, c.b * k, u.value.w);
+    const L = SUIT[S.pattern]; tc.set(L?.[4] ?? 0); L?.[4] ? acc.uHide.value.set(tc.r, tc.g, tc.b) : acc.uHide.value.set(.0105, .0108, .012); const v = (u, c, k = 1) => u.value.set(c.r * k, c.g * k, c.b * k, u.value.w);
     if (!L) { orange.color.copy(suit[0]); orange.sheenColor.copy(suit[1]); jacket.color.copy(suit[2]); acc.uStitch.value.set(.055, .055, .06); acc.uMark.value.set(.36, .37, .39); acc.uPlate.value.set(0, 0, 0, 0); return; }
     orange.color.set(L[0]).multiplyScalar(.8); orange.sheenColor.set(L[0]); jacket.color.set(L[3]); v(acc.uStitch, tc.set(S.col.accent), .55); v(acc.uMark, tc.set(S.col.accent), .8); v(acc.uPlate, tc.set(L[1]), .8); acc.uPlate.value.w = L[2];
   }
