@@ -19,7 +19,7 @@ const CSS = `
 .oops{margin:14px 0 0;color:var(--amber);font-size:18px}
 .rcode{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
 .role{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 8px}.role b{font:italic 800 28px/1.1 var(--disp);min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:.1em}.role span{flex:none;color:var(--dim);font-size:16px}
-.panel .rcode h2{font-size:clamp(64px,11vh,96px);letter-spacing:.04em;user-select:text;-webkit-user-select:text}
+.panel .rcode h2{font-size:clamp(64px,11cqh,96px);letter-spacing:.04em;user-select:text;-webkit-user-select:text}
 #ui .rcode .sec{margin:0;flex:none;padding:0 18px;min-width:122px;text-align:center}
 .rlink{margin-top:10px}#ui .rlink input{height:44px;font-size:16px}
 .seats{margin:7px 0 0;padding:0;list-style:none;font-size:17px}
@@ -45,14 +45,14 @@ const CSS = `
 .tag{position:absolute;left:0;top:0;width:220px;margin:-20px 0 0 -110px;height:20px;text-align:center;line-height:20px;white-space:nowrap;will-change:transform,opacity;opacity:0}
 .tag b{font-weight:700;font-size:18px}.tag span{margin-left:6px;font-size:15px;color:var(--dim)}
 .tag i{display:inline-block;width:14px;height:11px;margin-right:6px;border-radius:1px;background:linear-gradient(112deg,var(--c1) 0 46%,var(--c2) 46% 74%,var(--c3) 74%);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
-@media (max-width:760px) and (orientation:landscape){.res li{grid-template-columns:16px minmax(56px,1fr) 62px 52px}.res li>:nth-child(4){display:none}}
-@media (max-width:760px) and (orientation:portrait){
+@container ui (max-width:760px) and (orientation:landscape){.res li{grid-template-columns:16px minmax(56px,1fr) 62px 52px}.res li>:nth-child(4){display:none}}
+@container ui (max-width:760px) and (orientation:portrait){
  .panel.jn,.panel.lob,.panel.rs{justify-content:flex-start;background:linear-gradient(rgba(8,9,11,.84) 0,rgba(8,9,11,.8) 40%,rgba(8,9,11,.94) 74%)}
- .net .gaps{position:fixed;left:var(--l);top:22.5vh;margin:0;font-size:14px}.net .gaps li{grid-template-columns:12px 66px auto;line-height:1.3}.net .pop.L{top:40%}.net .pop.N{top:48%}
+ .net .gaps{position:fixed;left:var(--l);top:22.5cqh;margin:0;font-size:14px}.net .gaps li{grid-template-columns:12px 66px auto;line-height:1.3}.net .pop.L{top:40%}.net .pop.N{top:48%}
  .tag b{font-size:16px}.tag span{font-size:14px}
  .lcol>*{width:100%}.panel.jn .lede,.panel.rs .lede{margin-bottom:0}.panel.lob .linfo{margin-top:auto;padding-top:12px}.panel.rs .rend{margin-top:auto}
 }
-@media (max-height:640px) and (orientation:landscape){
+@container ui (max-height:640px) and (orientation:landscape){
  #ui input[type=text]{height:48px}#ui .fcode input{font-size:36px}.fld{margin-top:10px}.fld>span{margin-bottom:4px}.oops{margin-top:8px;font-size:16px}
  .panel .rcode h2{font-size:54px}.role{margin-bottom:4px}.role b{font-size:24px}.seats{margin-top:10px;font-size:16px}.seats li{height:27px}.linfo{margin-top:8px;font-size:16px}#ui .lob .gb small{display:none}#ui .lob .two .gb,#ui .lob .sec{height:44px}
  .panel.lob,.panel.rs{display:grid;grid-template-columns:minmax(0,372px) minmax(0,330px);column-gap:28px;align-content:start;background:linear-gradient(90deg,rgba(8,9,11,.92) 0,rgba(8,9,11,.84) 60%,rgba(8,9,11,.5) 100%)}
@@ -61,13 +61,13 @@ const CSS = `
  .res{margin-top:10px;font-size:16px}.res li{height:28px}.res i{font-size:20px}
 }
 /* the join and create screens on low, wide screens: two columns */
-@media (max-height:640px) and (min-width:560px){
+@container ui (max-height:640px) and (min-width:560px){
  .panel.jn{display:grid;grid-template-columns:repeat(2,minmax(0,372px));column-gap:20px;align-content:start;background:linear-gradient(90deg,rgba(8,9,11,.92) 0,rgba(8,9,11,.84) 60%,rgba(8,9,11,.5) 100%)}
  .panel.jn>*{width:100%}.jn>h2,.jn>.lede,.jn>.oops{grid-column:1/3}.jn>.f1{grid-column:1;grid-row:3}.jn>.f2{grid-column:2;grid-row:3}.who{align-self:end;height:48px;margin:0}.jn>.oops{grid-row:4}
  #ui .jn>.cta{grid-column:1;grid-row:5;margin-top:12px}#ui .jn>.sec{grid-column:2;grid-row:5;margin-top:12px;height:50px}#ui .jn>.way{margin-top:16px}#ui .jn>.way~.sec{grid-column:1}#ui .jn>.cta+.sec:not([hidden])+.sec{grid-row:6;margin-top:8px}
 }
 /* short phones: the start button stays on the first screen */
-@media (max-width:760px) and (max-height:700px) and (orientation:portrait){
+@container ui (max-width:760px) and (max-height:700px) and (orientation:portrait){
  .panel .rcode h2{font-size:50px}.seats{margin-top:10px}.seats li{height:27px}.panel.lob .linfo{margin-top:8px;padding-top:0}.lob .opts{margin-top:8px}.lob .opts legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#ui .lob .cta{margin-top:10px;height:52px}
 }
 /* a finger needs 44 px */
@@ -77,7 +77,7 @@ const CSS = `
 #ui.kb .panel.jn{padding-top:10px;padding-bottom:10px;justify-content:flex-start}
 #ui.kb .jn .fld{margin-top:0}#ui.kb .jn .f1~.fld{margin-top:10px}#ui.kb .jn .who{margin-top:4px}#ui.kb .jn .fld>span{margin-bottom:4px;font-size:15px;line-height:1.1}#ui.kb .jn input{height:48px}#ui.kb .jn .fcode input{height:56px;font-size:40px}#ui.kb .jn .oops{margin-top:8px;font-size:16px;line-height:1.15}
 #ui.kb .jn>.cta{position:sticky;bottom:0;z-index:1;margin-top:10px;height:50px}
-@media (max-height:640px) and (min-width:560px){#ui.kb .jn .f1~.fld,#ui.kb .jn .who{margin-top:0}#ui.kb .jn .fcode input{height:48px;font-size:36px}#ui.kb .jn>.sec{margin-top:10px}}
+@container ui (max-height:640px) and (min-width:560px){#ui.kb .jn .f1~.fld,#ui.kb .jn .who{margin-top:0}#ui.kb .jn .fcode input{height:48px;font-size:36px}#ui.kb .jn>.sec{margin-top:10px}}
 `;
 const NAME_KEY = 'redline-boys:name', MAX = 6, START = 20; // START: metre mark of the start line, as in main.js
 const OOPS = {
@@ -327,8 +327,7 @@ export async function create(ctx) {
   /* ---- name tags ---- */
   const box = document.createElement('div'); box.className = 'tags'; box.setAttribute('aria-hidden', 'true'); E.hud.prepend(box);
   const tags = Array.from({ length: MAX - 1 }, () => { const el = document.createElement('div'); el.className = 'tag'; el.innerHTML = '<i></i><b></b><span></span>'; box.append(el); const [sw, b, m] = el.children; return { el, b, m, sw, r: null, name: '', bike: '', w: 0, d: 0, x: 0, y: 0, lift: 0, seen: false, on: false, px: 1e9, py: 1e9, pd: '', op: 0 }; }), by = tags.slice();
-  const v = new ctx.THREE.Vector3(), pen = document.createElement('canvas').getContext('2d'); let W = innerWidth, H = innerHeight, tagT = 0;
-  addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
+  const v = new ctx.THREE.Vector3(), pen = document.createElement('canvas').getContext('2d'); let W = 1, H = 1, tagT = 0;
   const FAR = 400, HIGH = 1.9, GAP = 22, TOP = 28;
   function place(t) { // road position -> screen, through the wide lens of post.js: a point at r on the lens shows at q with q (1 + k q²) = r
     const r = t.r; t.d = r.s - state.s; if (t.d < 1.2 || t.d > FAR) return false;
@@ -337,6 +336,7 @@ export async function create(ctx) {
     x = (x * H / W * .5 + .5) * W; if (x < -20 || x > W + 20) return false; t.x = clamp(x, t.w / 2, W - t.w / 2); t.y = Math.max(TOP + GAP * 2, (.5 - y * .5) * H); return t.y < H;
   }
   function drawTags(dt) {
+    W = ctx.view.w; H = ctx.view.h;
     const rs = net.live && riding() ? ctx.modules.rivals?.riders : null, slow = (tagT -= dt) <= 0; if (slow) tagT = .15;
     for (let i = 0; i < tags.length; i++) {
       const t = tags[i], r = rs && i < rs.length && rs[i].player ? rs[i] : null; if (t.r !== r) { t.r = r; t.on = false; }

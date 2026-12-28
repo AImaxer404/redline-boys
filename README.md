@@ -26,7 +26,15 @@ Whoever creates the room is the host. If the host reloads or loses the connectio
 | R | Restart |
 | M | Sound on or off |
 
-On phones the buttons are on the screen.
+### On a phone
+
+Press Ride and turn the phone sideways: the game plays in landscape, even when rotation lock is on.
+
+- Left thumb on the pad steers. Brake and wheelie are on the right, and the gas is automatic.
+- The menu and the pause screen have two switches: steer with your thumb or by tilting the phone, and gas automatic or on a button.
+- For full screen on an iPhone, use Share, then Add to Home Screen. Android goes full screen by itself.
+
+Phones get their own picture settings. Laptops are not affected.
 
 ## Run it yourself
 

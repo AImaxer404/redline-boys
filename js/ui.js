@@ -1,11 +1,11 @@
-// HUD, menus and touch controls. Plain DOM in #ui; text nodes are written only when their value changes.
+// HUD and menus (touch controls: touch.js). Plain DOM in #ui; text nodes are written only when their value changes.
 import { clamp } from './util.js';
 
 const CSS = `
 #ui{--ink:#0a0b0d;--red:#d8141c;--red-hi:#f0202a;--amber:#ffb21e;--dim:rgba(255,255,255,.84);--line:rgba(255,255,255,.3);
  --disp:"Sofia Sans Extra Condensed","Barlow Condensed","Avenir Next Condensed","Arial Narrow",Impact,sans-serif;--text:"Sofia Sans Condensed","Barlow Semi Condensed","Avenir Next Condensed","Arial Narrow",sans-serif;
  --l:max(22px,env(safe-area-inset-left));--r:max(22px,env(safe-area-inset-right));--t:max(18px,env(safe-area-inset-top));--b:max(20px,env(safe-area-inset-bottom));
- position:fixed;inset:0;z-index:10;pointer-events:none;color:#fff;font:600 17px/1.25 var(--text);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;overflow:hidden}
+ position:fixed;inset:0;z-index:10;container:ui/size;pointer-events:none;color:#fff;font:600 17px/1.25 var(--text);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;overflow:hidden}
 #ui *{box-sizing:border-box}
 #ui [hidden]{display:none!important}
 #ui button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;pointer-events:auto;touch-action:manipulation}
@@ -54,20 +54,20 @@ const CSS = `
 .big{position:absolute;left:50%;top:28%;font-size:190px;opacity:0;margin-right:-50%;transform:translate(-50%,-50%);text-shadow:0 4px 30px rgba(0,0,0,.35)}
 .big.go{color:var(--red-hi)}
 /* ---- crash ---- */
-.crash{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 var(--r) 12vh var(--l);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+.crash{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 var(--r) 12cqh var(--l);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
 .crash.on{opacity:1;visibility:visible}
-.crash .d{font-size:clamp(72px,13vw,150px)}
+.crash .d{font-size:clamp(72px,13cqw,150px)}
 .crash p{margin:14px 0 0;font-size:20px}
 .flash{position:absolute;inset:0;background:#fff;opacity:0}
 /* ---- panels ---- */
-.panel{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:var(--t) var(--r) var(--b) max(5vw,var(--l));opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s;overflow:auto;
+.panel{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:var(--t) var(--r) var(--b) max(5cqw,var(--l));opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s;overflow:auto;
  background:linear-gradient(90deg,rgba(8,9,11,.94) 0,rgba(8,9,11,.88) 18%,rgba(8,9,11,.72) 28%,rgba(8,9,11,.46) 37%,rgba(8,9,11,.2) 46%,rgba(8,9,11,.06) 54%,rgba(8,9,11,0) 62%)}
 .panel.on{transition:opacity .3s,visibility 0s;opacity:1;visibility:visible;pointer-events:auto}
 .panel>*{width:min(372px,100%);flex:none}
 .panel h1,.panel h2{margin:0;width:auto}
-.panel h1{font-size:clamp(70px,15.5vh,140px);line-height:.8;text-transform:uppercase}
+.panel h1{font-size:clamp(70px,15.5cqh,140px);line-height:.8;text-transform:uppercase}
 .panel h1 span{display:block}
-.panel h2{font-size:clamp(64px,14vh,108px)}
+.panel h2{font-size:clamp(64px,14cqh,108px)}
 .lede{margin:14px 0 0;color:var(--dim);font-size:18px}
 .opts{border:0;margin:18px 0 0;padding:0;display:grid;gap:8px;grid-template-columns:1fr 1fr}
 .opts:has([name$=theme]){grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -108,10 +108,10 @@ const CSS = `
 .gload::after{content:"";display:block;height:3px;margin-top:12px;background:linear-gradient(90deg,transparent,var(--red-hi),transparent) 0 0/50% 100% no-repeat rgba(255,255,255,.18);animation:gl 1s linear infinite}
 @keyframes gl{from{background-position:-100% 0}to{background-position:200% 0}}
 .gar.wait .gload,.gar.fetch .gload{opacity:1}
-#ui .gback{position:absolute;left:max(5vw,var(--l));top:var(--t);width:auto;height:44px;display:flex;align-items:center;gap:6px;padding:0 14px 0 6px;border-radius:3px;font:italic 800 24px/1 var(--disp)}
+#ui .gback{position:absolute;left:max(5cqw,var(--l));top:var(--t);width:auto;height:44px;display:flex;align-items:center;gap:6px;padding:0 14px 0 6px;border-radius:3px;font:italic 800 24px/1 var(--disp)}
 #ui .gback:hover{background:rgba(255,255,255,.16)}.gback svg,.garr svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .gnum{font-size:30px;color:var(--dim)}
-.panel.gar h2{font-size:clamp(58px,11.5vh,104px);margin-top:6px;text-transform:uppercase;width:min(430px,100%)}
+.panel.gar h2{font-size:clamp(58px,11.5cqh,104px);margin-top:6px;text-transform:uppercase;width:min(430px,100%)}
 .gar .lede{margin-top:12px;min-height:2.5em}
 .gst{margin:16px 0 0;display:grid;grid-template-columns:auto 1fr;gap:11px 14px;align-items:center;font-size:17px}
 .gst dt{color:var(--dim)}.gst dd{margin:0;height:7px;background:rgba(255,255,255,.2)}.gst i{display:block;height:100%;background:#fff;transform-origin:0 50%;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
@@ -123,41 +123,31 @@ const CSS = `
 #ui .gth button::before{content:"";position:absolute;inset:5px 1px;border-radius:2px;background:linear-gradient(112deg,var(--c1) 0 46%,var(--c2) 46% 74%,var(--c3) 74%);transition:inset .15s}
 #ui .gth button[aria-current=true]::before{inset:0}#ui .gth button[aria-current=true]::after{content:"";position:absolute;left:0;right:0;bottom:-7px;height:3px;background:#fff}
 .gcred{margin-top:14px;color:var(--dim);font-size:14px;font-weight:500;line-height:1.3}
-/* ---- touch ---- */
-.touch{position:absolute;inset:0;opacity:0;transition:opacity .3s}
-.touch.on{opacity:1}
-#ui .tz{position:absolute;bottom:var(--b);display:grid;place-items:center;border-radius:14px;background:rgba(10,11,13,.34);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.42);touch-action:none;font:italic 800 19px/1 var(--disp);-webkit-tap-highlight-color:transparent;pointer-events:none}
-#ui .touch.on .tz{pointer-events:auto}
-#ui .tz.dn{background:rgba(255,255,255,.3)}
-#ui .tz.gas.dn{background:var(--red)}
-.tz svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.tz.l{left:var(--l);width:72px;height:92px}.tz.r{left:calc(var(--l) + 80px);width:72px;height:92px}
-.tz.gas{right:var(--r);width:76px;height:124px}.tz.brk{right:calc(var(--r) + 84px);width:72px;height:92px}.tz.whl{right:var(--r);bottom:calc(var(--b) + 132px)!important;width:76px;height:52px}
 /* ---- smaller screens ---- */
-@media (max-width:760px),(max-height:520px){
+@container ui (max-width:760px) or (max-height:520px){
  .pos{font-size:56px;margin-top:9px}.pos small{font-size:24px}.score{font-size:38px}.gaps{font-size:15px;margin-top:7px}.pop .d{font-size:32px}.pop em{font-size:16px}.big{font-size:140px}.meta{font-size:16px}
 }
-@media (max-width:760px) and (orientation:portrait){
+@container ui (max-width:760px) and (orientation:portrait){
  .panel{justify-content:space-between;padding-left:var(--l);background:linear-gradient(rgba(8,9,11,.82) 0,rgba(8,9,11,.3) 27%,rgba(8,9,11,0) 38%,rgba(8,9,11,.72) 56%,rgba(8,9,11,.94) 74%)}
  .panel::before{content:none}
  .panel>*{width:100%}
- .panel h1{font-size:min(27vw,120px)}.panel h2{font-size:min(20vw,92px)}
+ .panel h1{font-size:min(27cqw,120px)}.panel h2{font-size:min(20cqw,92px)}
  .panel .lede{margin-bottom:auto;max-width:30ch}
  .opts{margin-top:14px}.keys{margin-top:16px;font-size:15px;gap:6px 9px}#ui .cta{margin-top:16px}.foot{margin-top:8px}.stats{margin-top:auto}
  #ui .gb,.two{margin-top:14px}
  .gar{justify-content:flex-start;background:linear-gradient(rgba(8,9,11,.7) 0,rgba(8,9,11,.2) 22%,rgba(8,9,11,0) 32%,rgba(8,9,11,0) 50%,rgba(8,9,11,.8) 66%,rgba(8,9,11,.92) 100%)}
- #ui .gback{left:calc(var(--l) - 8px)}.gar .gnum{margin-top:48px}.panel.gar h2{font-size:min(17vw,76px);margin-top:2px;width:100%}.gar .lede{min-height:0;margin-top:8px;font-size:17px}
+ #ui .gback{left:calc(var(--l) - 8px)}.gar .gnum{margin-top:48px}.panel.gar h2{font-size:min(17cqw,76px);margin-top:2px;width:100%}.gar .lede{min-height:0;margin-top:8px;font-size:17px}
  .gst{grid-template-columns:auto 1fr auto 1fr;gap:10px;font-size:15px}.gst dd{height:6px}.gsel{margin-top:18px}.gcred{margin-top:10px}.gload{top:42%}
  .opts legend{margin-bottom:5px}
  .pop{top:36%}.pop.N{top:46%}
 }
-@media (max-height:770px) and (min-height:641px) and (min-width:761px){ /* small laptops: the whole menu fits */
- .panel h1{font-size:12.1vh}[data-e=menu] .opts,[data-e=menu] .two{margin-top:14px}#ui [data-e=menu] .cta{margin-top:15px}[data-e=menu] .keys{margin-top:15px}
+@container ui (max-height:770px) and (min-height:641px) and (min-width:761px){ /* small laptops: the whole menu fits */
+ .panel h1{font-size:12.1cqh}[data-e=menu] .opts,[data-e=menu] .two{margin-top:14px}#ui [data-e=menu] .cta{margin-top:15px}[data-e=menu] .keys{margin-top:15px}
 }
-@media (max-height:520px){
- .gaps{display:none}.pop{top:37%}.pop.N{top:55%}.pop.N .d{font-size:26px}.tz.gas{height:92px}#ui .tz.whl{bottom:calc(var(--b) + 100px)!important;height:46px}
+@container ui (max-height:520px){
+ .gaps{display:none}.pop{top:37%}.pop.N{top:55%}.pop.N .d{font-size:26px}
 }
-@media (max-height:640px) and (orientation:landscape){
+@container ui (max-height:640px) and (orientation:landscape){
  .panel{justify-content:flex-start}.panel h1{font-size:62px}.panel h1 span{display:inline}.panel h1 span+span{margin-left:.18em}.panel h2{font-size:58px}
  .lede{margin-top:8px;font-size:16px}.opts{margin-top:11px}.opts legend{margin-bottom:4px}.opts span{padding:7px 12px 6px}.opts small{display:none}#ui .cta{margin-top:12px;height:50px}#ui .sec{height:42px}.keys{margin-top:12px}.foot{margin-top:6px}.stats{margin-top:12px;font-size:17px}.stats dt,.stats dd{padding:5px 0}
  #ui .gb,.two{margin-top:11px}#ui .gb{height:42px}.gb small{display:none}
@@ -188,10 +178,7 @@ const HTML = `
   <div class="big d" data-e="big" aria-live="assertive"></div>
   <div data-e="pops"></div>
 </div>
-<div class="touch" data-e="touch" hidden>
-  <button class="tz l" data-k="left" aria-label="Lean left">${ICON.l}</button><button class="tz r" data-k="right" aria-label="Lean right">${ICON.r}</button>
-  <button class="tz brk" data-k="brake">Brake</button><button class="tz gas" data-k="throttle">Gas</button><button class="tz whl" data-k="wheelie">Wheelie</button>
-</div>
+<div class="touch" data-e="touch" hidden></div>
 <div class="crash" data-e="crash"><div class="d">You’re down</div><p>Picking the bike up. Your combo is gone.</p></div>
 <div class="flash" data-e="flash"></div>
 <section class="panel" data-e="menu" aria-label="Start menu">
@@ -239,7 +226,7 @@ export async function create(ctx) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
   const root = document.getElementById('ui'); root.innerHTML = HTML;
   const E = {}; root.querySelectorAll('[data-e]').forEach(e => { E[e.dataset.e] = e; });
-  const coarse = Q.has('touch') || matchMedia('(pointer:coarse)').matches; root.classList.toggle('coarse', coarse); E.touch.hidden = !coarse;
+  const coarse = !!ctx.mobile, view = ctx.view; root.classList.toggle('coarse', coarse); E.touch.hidden = !coarse;
 
   /* write-if-changed text */
   const T = {}; const text = (k, v) => { if (T[k] !== v) { T[k] = v; E[k].textContent = v; } };
@@ -265,7 +252,7 @@ export async function create(ctx) {
   /* progress markers + gap list */
   const marks = [], rows = [];
   const mark = cls => { const b = document.createElement('b'); b.className = cls; E.prog.append(b); return { b, v: -1 }; };
-  const setMark = (m, f) => { const v = Math.round(clamp(f, 0, 1) * innerWidth); if (v !== m.v) { m.v = v; m.b.style.transform = `translateX(${v}px)`; } };
+  const setMark = (m, f) => { const v = Math.round(clamp(f, 0, 1) * view.w); if (v !== m.v) { m.v = v; m.b.style.transform = `translateX(${v}px)`; } };
   const me = mark('me');
   for (let i = 0; i < 6; i++) { const li = document.createElement('li'); li.innerHTML = '<span></span><span></span><span></span>'; li.hidden = i > 3; E.gaps.append(li); const [p, n, g] = li.children; p.textContent = i + 1; rows.push({ li, n, g, name: '', gap: '', me: false }); }
   const order = [], self = { s: 0, name: 'You', self: true };
@@ -321,17 +308,6 @@ export async function create(ctx) {
   }
   function menuBest() { const b = store.get('best-' + (val('mode') || 'race')); text('menuBest', b ? `Best score ${num(b)}` : coarse ? 'Sound' : 'Sound on or off: M'); }
 
-  /* ---- touch ---- */
-  if (coarse) {
-    const release = b => { b.classList.remove('dn'); input[b.dataset.k] = 0; };
-    E.touch.querySelectorAll('.tz').forEach(b => {
-      b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } b.classList.add('dn'); input[b.dataset.k] = 1; });
-      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => release(b));
-      b.addEventListener('contextmenu', e => e.preventDefault());
-    });
-    addEventListener('blur', () => E.touch.querySelectorAll('.tz').forEach(release));
-  }
-
   function syncMode() { const r = state.mode === 'race'; E.posBox.hidden = E.prog.hidden = !r; E.gaps.hidden = !r && !ctx.net?.live; E.place.hidden = r; T.ar = ''; aPlace.cancel(); }
   const ev = {
     garage() { E.garage.classList.add('wait'); text('gLoad', 'Opening the garage'); card(state.bike); show('garage'); },
@@ -370,7 +346,7 @@ export async function create(ctx) {
       if (k !== T.l) { T.l = k; text('left', `${(k / 10).toFixed(1)} km`); }
       const live = !!ctx.net?.live; if (E.gaps.hidden === live) E.gaps.hidden = !live; if (live) gaps(s, ctx.modules.rivals?.riders || none); return;
     }
-    const px = Math.round(clamp(s.dist / s.raceLen, 0, 1) * innerWidth); if (px !== T.px) { T.px = px; E.fill.style.transform = `scaleX(${px / innerWidth})`; setMark(me, px / innerWidth); }
+    const px = Math.round(clamp(s.dist / s.raceLen, 0, 1) * view.w); if (px !== T.px) { T.px = px; E.fill.style.transform = `scaleX(${px / view.w})`; setMark(me, px / view.w); }
     if (s.position !== T.p) { T.p = s.position; text('pos', String(s.position)); }
     if (s.racers !== T.rc) { T.rc = s.racers; text('of', '/' + s.racers); }
     slowT -= dt; if (slowT > 0) return; slowT = .2;

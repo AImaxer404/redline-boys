@@ -172,7 +172,7 @@ export async function create(ctx) {
   /* lights */
   const sun = new THREE.DirectionalLight(0xffffff, 1), hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   sun.castShadow = true; scene.add(sun, sun.target, hemi);
-  const SH = { w: 38, len: 52, ahead: 38, size: 2048, dist: 130 }; // half extents in light space
+  const SH = { w: 38, len: 52, ahead: 38, size: ctx.mobile ? 1536 : 2048, dist: 130 }; // half extents in light space
   const sc = sun.shadow.camera; sun.shadow.mapSize.set(SH.size, SH.size); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; sun.shadow.radius = 1.6;
   sc.left = -SH.w; sc.right = SH.w; sc.top = SH.len; sc.bottom = -SH.len; sc.near = 1; sc.far = 270; sc.up.set(0, 0, -1); sc.updateProjectionMatrix();
   const bSun = new THREE.DirectionalLight(0xffffff, 1), bHemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);

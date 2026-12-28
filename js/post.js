@@ -32,7 +32,7 @@ void main(){
   if(l*uRes.y>1.2){
     float j=fract(texture2D(tNoise,gl_FragCoord.xy/64.).r+uFrame*.6180340);
     vec4 s=vec4(c.rgb,1.)*(.05+c.a);  s.a=.05+c.a;
-    float lp=min(l,uMax)*uRes.y, n=min(uN,lp<9.?6.:lp<20.?10.:15.);
+    float lp=min(l,uMax)*uRes.y, n=min(uN,lp<9.?6.:lp<20.?10.:float(N));
     for(int i=0;i<N;i++){ if(float(i)>=n) break;
       vec2 q=vUv+v*((float(i)+j)/n-.5), e=step(abs(q-.5),vec2(.5)); vec4 t=ok(texture2D(tWorld,q)); float w=(.05+t.a)*e.x*e.y*step(.004,t.a); // things riding with us (low alpha) barely bleed into the road
       s+=vec4(t.rgb*w,w);
@@ -150,6 +150,7 @@ void main(){
 }`;
 
 export async function create(ctx) {
+  if (ctx.mobile) { LENS.BARREL = .085; LENS.SAMPLES = 10; } // a phone is wider: the same bend would spend half the pixels outside the picture. Small pixels hide the coarser blur
   const { renderer, scene, bikeScene, camera } = ctx, HF = THREE.HalfFloatType;
   const rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: HF, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false, ...o });
   // 4x MSAA for both: nearly free on a tile GPU, and it keeps windows and signs crisp where an edge filter smears them
@@ -227,9 +228,9 @@ export async function create(ctx) {
     const d = Math.min(dt, .05); kS = toward(kS, level > 2 ? 1 : 0, d); kA = toward(kA, level > 1 ? 1 : 0, d); kE = toward(kE, level > 0 ? 1 : 0, d); apply();
     clean += dt; if (forced !== null || auto || dt <= 0 || clean < 0 || document.hidden || state.fps === seen) return; // fps changes once per window
     seen = state.fps;
-    bad = seen < 54 ? bad + 1 : 0;
+    const top = state.hz || 60; bad = seen < top * .9 ? bad + 1 : 0; // hz: what the display gives, phones in low power mode stop at 30
     if (bad > 1 && level > 0) { bad = 0; if (tried) cap = level - 1; level--; clean = -1.2; tried = 0; } // let the fade finish before judging again
-    else if (seen < 58.5) clean = 0;
+    else if (seen < top * .975) clean = 0;
     else if (clean > 25 && level < cap) { tried = 1; clean = 0; level++; }
     else if (tried && clean > 10) tried = 0;
   }
@@ -272,5 +273,5 @@ export async function create(ctx) {
     renderer.autoClear = ac; camera.projectionMatrix.copy(proj); camera.projectionMatrixInverse.copy(projI);
   }
   setTheme(ctx.state.theme);
-  return { render, setSize, setTheme, LENS, setLevel, get level() { return level; }, reset() { valid = false; exposure = 1; crash = 0; }, event(n) { if (n === 'crash') crash = 1; if (n === 'respawn') { valid = false; crash = Math.min(crash, .25); } if (n === 'start' || n === 'menu') { valid = false; crash = 0; mFinal.uniforms.uDown.value = 0; } } };
+  return { render, setSize, setTheme, LENS, setLevel(n) { setLevel(n); cap = n; }, get level() { return level; }, reset() { valid = false; exposure = 1; crash = 0; }, event(n) { if (n === 'crash') crash = 1; if (n === 'respawn') { valid = false; crash = Math.min(crash, .25); } if (n === 'start' || n === 'menu') { valid = false; crash = 0; mFinal.uniforms.uDown.value = 0; } } };
 }
