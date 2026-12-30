@@ -37,7 +37,7 @@ const CSS = `
  #ui.coarse [data-e=menu]>*,#ui.coarse [data-e=pause]>*{grid-column:1;width:100%}
  #ui.coarse [data-e=menu]>h1{grid-column:1/3;font-size:56px}#ui.coarse [data-e=menu]>.lede{display:none}
  #ui.coarse [data-e=menu]>.opts{margin-top:12px}#ui.coarse [data-e=menu]>.two{grid-column:2;grid-row:3;margin:0;align-self:end}#ui.coarse [data-e=menu]>.ctl{grid-column:2;grid-row:4;margin:0;align-self:end}
- #ui.coarse [data-e=menu]>.two{margin-bottom:8px}#ui.coarse [data-e=menu]>.foot{grid-column:2;margin:0;align-self:center}
+ #ui.coarse [data-e=menu]>.two{margin-bottom:8px}#ui.coarse [data-e=menu]>.foot{grid-column:2;margin:8px 0 0;align-self:end;line-height:1.1}
  #ui.coarse [data-e=menu] .two .gb{height:44px;padding:0 12px}#ui.coarse .opts span{padding:9px 12px 8px}#ui.coarse [data-e=menu] .two .gb b{font-size:22px}
  #ui.coarse [data-e=pause]>.ctl{grid-column:2;grid-row:3;margin:12px 0 0;height:50px}#ui.coarse [data-e=pause]>.foot{grid-column:2;grid-row:4;margin:8px 0 0}
  #ui.coarse .crash{padding-bottom:4cqh}
@@ -128,7 +128,7 @@ export async function create(ctx) {
     wide = true; try { el.requestFullscreen({ navigationUI: 'hide' }).then(hold, () => {}); } catch { /* not allowed here */ }
   }
   const hold = () => { if (document.fullscreenElement) try { screen.orientation.lock('landscape').catch(() => {}); } catch { /* not supported */ } };
-  root.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'mute' || a === 'tSteer' || a === 'tGas') return; setTimeout(widen, 0); }); // after the button has done its work
+  root.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'mute' || a === 'gfx' || a === 'tSteer' || a === 'tGas') return; setTimeout(widen, 0); }); // after the button has done its work
   E.touch.addEventListener('pointerup', widen); // a guest did not press Ride: the host did
 
   let turnT = 0, kx = 0, lay = false;

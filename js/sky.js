@@ -233,5 +233,6 @@ export async function create(ctx) {
   }
   setTheme(ctx.state.theme);
   if (location.search.includes('auto')) document.getElementById('boot')?.style.setProperty('transition', 'none'); // headless screenshots: no half-faded overlay
-  return { sunDir, update, setTheme, get theme() { return T; } };
+  function setShadow(n) { if (n === SH.size) return; SH.size = n; sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.needsUpdate = true; }
+  return { sunDir, update, setTheme, setShadow, get theme() { return T; } };
 }

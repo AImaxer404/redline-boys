@@ -26,6 +26,10 @@ Whoever creates the room is the host. If the host reloads or loses the connectio
 | R | Restart |
 | M | Sound on or off |
 
+### Graphics
+
+The **Graphics** button in the menu and on the pause screen switches between Auto, Low, Medium, High and Ultra. Auto measures your device and adjusts itself. Low is the fastest, Ultra is the sharpest and needs a strong device. The choice is saved.
+
 ### On a phone
 
 Turn the phone sideways: the whole game is in landscape, even when rotation lock is on. Only the two screens where you type a name or a code stay upright, like the phone's keyboard.

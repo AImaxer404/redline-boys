@@ -219,14 +219,14 @@ export async function create(ctx) {
   /* fallback: only the extras of this pass can go, and they fade over about a second. 3 everything, 2 no reflections, 1 also no
      contact shading, 0 also no edge filter. Steps down after two bad fps windows (main.js waits longer before it lowers the
      resolution). One step up is tried after a long clean stretch; if that fails the level is kept, so it cannot oscillate. */
-  let bad = 0, level = 3, seen = 0, clean = -2, tried = 0, cap = 3, kS = 1, kA = 1, kE = 1; const up3 = new THREE.Vector3(), forced = new URLSearchParams(location.search).get('q'), auto = location.search.includes('auto');
+  let bad = 0, level = 3, seen = 0, clean = -2, tried = 0, cap = 3, fixed = false, kS = 1, kA = 1, kE = 1; const up3 = new THREE.Vector3(), forced = new URLSearchParams(location.search).get('q'), auto = location.search.includes('auto');
   function apply() { mFx.uniforms.uSsr.value = kS; mFx.uniforms.uAo.value = kA; mBlur.uniforms.uFx.value = kS > 0 || kA > 0 ? 1 : 0; mFinal.uniforms.uAA.value = kE; }
   function setLevel(n) { level = n; kS = n > 2 ? 1 : 0; kA = n > 1 ? 1 : 0; kE = n > 0 ? 1 : 0; apply(); }
   if (forced !== null) setLevel(clamp(+forced, 0, 3));
   const toward = (a, b, d) => a < b ? Math.min(b, a + d) : Math.max(b, a - d);
   function tune(dt, state) {
     const d = Math.min(dt, .05); kS = toward(kS, level > 2 ? 1 : 0, d); kA = toward(kA, level > 1 ? 1 : 0, d); kE = toward(kE, level > 0 ? 1 : 0, d); apply();
-    clean += dt; if (forced !== null || auto || dt <= 0 || clean < 0 || document.hidden || state.fps === seen) return; // fps changes once per window
+    clean += dt; if (forced !== null || auto || fixed || dt <= 0 || clean < 0 || document.hidden || state.fps === seen) return; // fps changes once per window
     seen = state.fps;
     const top = state.hz || 60; bad = seen < top * .9 ? bad + 1 : 0; // hz: what the display gives, phones in low power mode stop at 30
     if (bad > 1 && level > 0) { bad = 0; if (tried) cap = level - 1; level--; clean = -1.2; tried = 0; } // let the fade finish before judging again
@@ -273,5 +273,5 @@ export async function create(ctx) {
     renderer.autoClear = ac; camera.projectionMatrix.copy(proj); camera.projectionMatrixInverse.copy(projI);
   }
   setTheme(ctx.state.theme);
-  return { render, setSize, setTheme, LENS, setLevel(n) { setLevel(n); cap = n; }, get level() { return level; }, reset() { valid = false; exposure = 1; crash = 0; }, event(n) { if (n === 'crash') crash = 1; if (n === 'respawn') { valid = false; crash = Math.min(crash, .25); } if (n === 'start' || n === 'menu') { valid = false; crash = 0; mFinal.uniforms.uDown.value = 0; } } };
+  return { render, setSize, setTheme, LENS, setLevel(n, lock = false, most = n) { setLevel(n); cap = most; fixed = lock; bad = tried = 0; clean = -2; }, get level() { return level; }, reset() { valid = false; exposure = 1; crash = 0; }, event(n) { if (n === 'crash') crash = 1; if (n === 'respawn') { valid = false; crash = Math.min(crash, .25); } if (n === 'start' || n === 'menu') { valid = false; crash = 0; mFinal.uniforms.uDown.value = 0; } } };
 }

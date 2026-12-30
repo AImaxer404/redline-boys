@@ -89,6 +89,7 @@ const CSS = `
 #ui kbd{font:600 14px/1 var(--text);min-width:25px;height:25px;padding:0 6px;display:inline-grid;place-items:center;border:1px solid var(--line);border-radius:4px;color:#fff}
 .foot{margin-top:10px;display:flex;align-items:center;gap:6px;color:var(--dim);font-size:16px}
 .foot .ib{margin-left:-10px;color:#fff}
+#ui .gfx{margin-left:auto;height:42px;padding:0 14px;display:flex;align-items:baseline;gap:9px;border-radius:3px;background:rgba(255,255,255,.12);white-space:nowrap}.gfx small{color:var(--dim);font-size:15px;font-weight:500;line-height:42px}.gfx b{min-width:68px;text-align:left;font:italic 800 23px/42px var(--disp)}
 .stats{margin:22px 0 0;display:grid;grid-template-columns:1fr auto;font-size:19px}
 .stats dt,.stats dd{margin:0;padding:8px 0;border-top:1px solid rgba(255,255,255,.2)}
 .stats dt{color:var(--dim)}.stats dd{text-align:right;font:italic 800 26px/1 var(--disp)}
@@ -183,18 +184,18 @@ const HTML = `
 <div class="flash" data-e="flash"></div>
 <section class="panel" data-e="menu" aria-label="Start menu">
   <h1 class="d"><span>Redline</span><span>Boys</span></h1>
-  <p class="lede">One helmet cam. Seven bikes. Live traffic.</p>
+  <p class="lede">One helmet cam. Ten bikes. Live traffic.</p>
   <fieldset class="opts"><legend>Ride</legend>${radio('mode', 'race', 'Race the boys', '12 km, three rivals')}${radio('mode', 'free', 'Free ride', 'No finish line, 48 km of road')}</fieldset>
   <fieldset class="opts"><legend>Light</legend>${radio('theme', 'day', 'Day', 'Blue sky')}${radio('theme', 'dusk', 'Dusk', 'Orange sky')}${radio('theme', 'night', 'Night', 'City lights')}</fieldset>
   <div class="two"><button class="gb" data-a="garage"><i class="sw" data-e="gSw"></i><span><b>Garage</b><small data-e="gCur"></small></span></button><button class="gb" data-a="friends" data-e="friends"><span><b>Play with friends</b><small>Up to six riders</small></span></button></div>
   <button class="cta" data-a="ride" data-e="ride">Ride <kbd>Enter</kbd></button>
   <dl class="keys"><dt><kbd>W</kbd><kbd>↑</kbd></dt><dd>Throttle</dd><dt><kbd>Space</kbd></dt><dd>Wheelie</dd><dt><kbd>S</kbd><kbd>↓</kbd></dt><dd>Brake</dd><dt><kbd>P</kbd></dt><dd>Pause</dd><dt><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>Lean</dd><dt><kbd>R</kbd></dt><dd>Restart</dd></dl>
-  <div class="foot"><button class="ib" data-a="mute" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">${ICON.snd}</button><span data-e="menuBest">Sound: M</span></div>
+  <div class="foot"><button class="ib" data-a="mute" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">${ICON.snd}</button><span data-e="menuBest">Sound: M</span><button class="gfx" data-a="gfx" title="Change the graphics quality"><small>Graphics</small><b></b></button></div>
 </section>
 <section class="panel" data-e="pause" role="dialog" aria-label="Paused">
   <h2 class="d">Paused</h2><p class="lede" data-e="pauseInfo"></p>
   <button class="cta" data-a="pause" data-e="resume">Keep riding <kbd>P</kbd></button><button class="sec" data-a="again" data-e="pAgain">Restart</button><button class="sec" data-a="menu" data-e="pMenu">Quit to menu</button>
-  <div class="foot"><button class="ib" data-a="mute" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">${ICON.snd}</button><span>Sound</span></div>
+  <div class="foot"><button class="ib" data-a="mute" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">${ICON.snd}</button><span>Sound</span><button class="gfx" data-a="gfx" title="Change the graphics quality"><small>Graphics</small><b></b></button></div>
 </section>
 <section class="panel" data-e="finish" role="dialog" aria-label="Race result">
   <h2 class="d" data-e="fPos"></h2><p class="lede" data-e="fLine"></p>
@@ -287,7 +288,8 @@ export async function create(ctx) {
     else if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) ctx.actions.garage(false); }
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') { const b = e.target.closest?.('.gar button'); if (b && b.dataset.a !== 'gTake' && b.dataset.id !== look.id) return; e.preventDefault(); if (!e.repeat) take(); }
   }, true);
-  const act = { garage: () => ctx.actions.garage(true), gBack: () => ctx.actions.garage(false), gPrev: () => step(-1), gNext: () => step(1), gPick: b => lookAt(ctx.bikes.byId(b.dataset.id)), gTake: take, ride: go, again, pause: () => ctx.actions.togglePause(), menu: () => ctx.actions.menu(), mute: () => mute(!muted) };
+  const act = { garage: () => ctx.actions.garage(true), gBack: () => ctx.actions.garage(false), gPrev: () => step(-1), gNext: () => step(1), gPick: b => lookAt(ctx.bikes.byId(b.dataset.id)), gTake: take, ride: go, again, pause: () => ctx.actions.togglePause(), menu: () => ctx.actions.menu(), mute: () => mute(!muted), gfx: () => ctx.actions.setGraphics(GFX[(GFX.indexOf(state.gfx) + 1) % GFX.length]) };
+  const GFX = ['auto', 'low', 'medium', 'high', 'ultra'], graphics = () => root.querySelectorAll('.gfx').forEach(b => { b.lastElementChild.textContent = state.gfx[0].toUpperCase() + state.gfx.slice(1); }); graphics();
   const enter = { menu: go, finish: again }, focusOn = { menu: () => E.ride, pause: () => E.resume, finish: () => E.again, garage: () => E.gTake };
   function addPanel(name, html, focus) { root.insertAdjacentHTML('beforeend', html); for (const e of [root.lastElementChild, ...root.lastElementChild.querySelectorAll('[data-e]')]) E[e.dataset.e] = e; focusOn[name] = focus; } // the section's data-e is the panel's name
   root.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; act[b.dataset.a]?.(b); if (b.closest('.hud')) b.blur(); });
@@ -378,7 +380,7 @@ export async function create(ctx) {
     // for room.js
     root, E, text, on, show, act, enter, addPanel, hooks, pop, pick, val, paint, bank, fmt, nth, num, radio, ICON, coarse, get screen() { return screen; },
     setTheme(t) { pick('theme', t); },
-    setBike: current,
+    setBike: current, setGraphics: graphics,
     reset() { slowT = 0; T.px = -1; syncMode(); },
     event(n, d) { ev[n]?.(d || {}); },
   };

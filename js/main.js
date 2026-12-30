@@ -38,7 +38,7 @@ const state = {
   throttle: 0, brake: 0, clutch: 0, steer: 0, lean: 0, wheelie: 0, theme: Q.get('theme') || 'day', mode: Q.get('mode') || 'race',
   phase: 'menu', // menu | countdown | ride | crash | finish | paused
   score: 0, combo: 1, nearMiss: 0, inTunnel: 0, position: 4, racers: 4, dist: 0, raceLen: 12000, raceTime: 0, topSpeed: 0,
-  mph: 0, shifting: 0, tunnel: 0, zone: 'city', quality: 1, bike: Q.has('bike') ? bikes.byId(Q.get('bike')) : bikes.load(),
+  gfx: 'auto', mph: 0, shifting: 0, tunnel: 0, zone: 'city', quality: 1, bike: Q.has('bike') ? bikes.byId(Q.get('bike')) : bikes.load(),
 };
 const input = { throttle: 0, brake: 0, left: 0, right: 0, wheelie: 0 };
 const ctx = { THREE, renderer, scene, bikeScene, bikeRoot, steerRoot, camera, path, ROAD, state, input, bikes, mobile, view };
@@ -247,6 +247,15 @@ const MAX_SCALE = Math.min(devicePixelRatio, mobile ? clamp(Math.sqrt(1.9e6 / (i
  let scale = MAX_SCALE, ceil = MAX_SCALE, slow = 0, fast = 0;
 // phones: everything in landscape. Only the two forms with a text field stay upright, because the phone's keyboard does
 const lying = (W, H) => mobile && H > W && !(state.phase === 'menu' && ['join', 'create'].includes(M.ui?.screen));
+/* graphics setting. auto: measured at the start and adjusted while riding. The others stay exactly as chosen */
+const DPR = devicePixelRatio, SHADOW = mobile ? 1536 : 2048, GFX = { // sharpness, effects (post.js level), shadow detail
+  low: [DPR > 1 ? 1 : .8, 0, 1024], medium: [Math.min(DPR, mobile ? 1.5 : 1.25), 1, 1536], high: [Math.min(DPR, mobile ? 2 : 1.5), 3, 2048], ultra: [DPR > 1 ? Math.min(DPR, mobile ? 2.5 : 2) : 1.3, 3, 4096] };
+let picked = [MAX_SCALE, 3]; // what auto measured
+function setGraphics(id, keep = true) {
+  const G = GFX[id]; state.gfx = G ? id : 'auto'; if (keep) try { localStorage.setItem('redline-boys:graphics', state.gfx); } catch { /* private mode */ }
+  const [s, l, m] = G || [...picked, SHADOW]; scale = s; ceil = G || mobile ? s : MAX_SCALE; slow = fast = 0; M.post?.setLevel?.(l, !!G, mobile ? l : 3); M.sky?.setShadow?.(m); resize(); each('setGraphics', state.gfx);
+}
+ctx.actions.setGraphics = setGraphics;
 view.sync = () => { if (lying(innerWidth, innerHeight) !== view.rot) resize(); };
 function resize() {
   const W = innerWidth, H = innerHeight; view.ride = state.phase !== 'menu' && state.phase !== 'garage'; view.rot = lying(W, H); view.w = view.rot ? H : W; view.h = view.rot ? W : H; const { w, h } = view;
@@ -256,7 +265,7 @@ function resize() {
 addEventListener('resize', resize); if (mobile) addEventListener('orientationchange', () => setTimeout(resize, 250)); resize();
 let acc = 0, frames = 0; state.fps = 60;
 function adapt(raw) {
-  acc += raw; if (++frames < 45) return; const ms = acc / frames * 1000; acc = 0; frames = 0; state.fps = 1000 / ms; if (AUTO || document.hidden) return;
+  acc += raw; if (++frames < 45) return; const ms = acc / frames * 1000; acc = 0; frames = 0; state.fps = 1000 / ms; if (AUTO || document.hidden || state.gfx !== 'auto') return;
   // changing resolution costs a hitch, so only react to sustained load, and climb back only while nobody is riding
   if (state.hz === 30 && ms < 24) state.hz = 60; // low power mode was switched off, or the start was just busy
   const step = 1000 / (state.hz || 60); if (ms > step * 1.23) { fast = 0; if (++slow >= 5 && scale > FLOOR) { ceil = Math.max(FLOOR, scale * .97); scale = Math.max(FLOOR, scale * .92); slow = 0; resize(); } }
@@ -308,6 +317,7 @@ if (!AUTO) { // visit the city and the first tunnel once so their shaders are re
     for (const [s, l] of [[2, 3], [1.75, 3], [1.5, 3], [1.5, 2], [1.35, 2], [1.35, 1], [1.25, 1], [1.25, 0]]) { if (s > MAX_SCALE + .2) continue; use(s, l); c = cost(); first ||= c; if (c < budget) break; }
     if (c >= budget && c > first * .7) use(1.5, 3); // a plainer picture was hardly faster: the phone is busy with something else, so keep the good one
   } else for (const s of [1.5, 1.38, 1.25]) { scale = Math.min(MAX_SCALE, s); resize(); if (cost() < 14.2) break; }
+  picked = [scale, M.post?.level ?? 3]; let g = null; try { g = localStorage.getItem('redline-boys:graphics'); } catch { /* private mode */ } if (GFX[g]) { setGraphics(g, false); tick(1 / 60); }
 }
 if (ctx.net?.on) { // the host pressed Start: everybody goes to the grid
   ctx.net.on('game', () => { const g = ctx.net.game; if (g && g.grid.includes(ctx.net.myId)) start({ mode: g.mode, theme: g.theme, net: true }); });
